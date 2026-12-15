@@ -127,6 +127,26 @@
       cursor: pointer;
     }
 
+    .trash-toolbar {
+      display: none;
+      justify-content: flex-end;
+      margin-bottom: 10px;
+    }
+
+    .trash-toolbar.open {
+      display: flex;
+    }
+
+    .empty-trash-btn {
+      background: #b71c1c;
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
     .search-bar {
       display: none;
       padding: 8px 12px;
@@ -450,6 +470,9 @@
     </div>
 
     <div class="content">
+      <div class="trash-toolbar" id="trashToolbar">
+        <button class="empty-trash-btn" onclick="emptyTrashAll()">🗑️ Empty Trash</button>
+      </div>
       <div id="notesContainer"></div>
       <button class="fab" id="fabAddNote" onclick="createNewNote()">+</button>
     </div>
@@ -563,28 +586,31 @@
     let longPressTriggered = false;
 
     function makeTombstoneKey(folder, title) {
-      return (folder || "General").trim() + "::" + (title || "").trim().toLowerCase();
+      return (folder || "General").trim().toLowerCase() + "::" + (title || "").trim().toLowerCase();
     }
 
     function markTombstone(folder, title) {
-      const cleanTitle = (title || "").trim();
+      const cleanTitle = (title || "").trim().toLowerCase();
       if (!cleanTitle) return;
       deletedKeys.add(makeTombstoneKey(folder, cleanTitle));
       deletedKeys.add(makeTombstoneKey("General", cleanTitle));
+      deletedKeys.add("*::" + cleanTitle);
     }
 
     function clearTombstone(folder, title) {
-      const cleanTitle = (title || "").trim();
+      const cleanTitle = (title || "").trim().toLowerCase();
       if (!cleanTitle) return;
       deletedKeys.delete(makeTombstoneKey(folder, cleanTitle));
       deletedKeys.delete(makeTombstoneKey("General", cleanTitle));
+      deletedKeys.delete("*::" + cleanTitle);
     }
 
     function isTombstoned(folder, title) {
-      const cleanTitle = (title || "").trim();
+      const cleanTitle = (title || "").trim().toLowerCase();
       if (!cleanTitle) return false;
       return deletedKeys.has(makeTombstoneKey(folder, cleanTitle)) ||
-             deletedKeys.has(makeTombstoneKey("General", cleanTitle));
+             deletedKeys.has(makeTombstoneKey("General", cleanTitle)) ||
+             deletedKeys.has("*::" + cleanTitle);
     }
 
     function getFirstBodyLine(content) {
@@ -635,6 +661,7 @@
         if (n) notes = JSON.parse(n);
       } catch (e) {}
 
+      notes = notes.filter(n => !(!n.deleted && isTombstoned(n.folder, getFileBaseName(n))));
       applySettingsToUI();
       syncFromDevice();
     }
@@ -677,6 +704,13 @@
                 return;
               }
 
+              if (isDeleted && isTombstoned(folderName, titleName)) {
+                if (window.AndroidBridge && typeof window.AndroidBridge.deleteNoteFileForever === "function") {
+                  window.AndroidBridge.deleteNoteFileForever(folderName, titleName, true);
+                }
+                return;
+              }
+
               const key = folderName + "::" + titleName;
               importedNotes.push({
                 id: "n_" + idx + "_" + (item.updatedAt || Date.now()),
@@ -690,8 +724,7 @@
               });
             });
 
-            const localOnly = notes.filter(n => !n.deleted && !importedNotes.some(im => !im.deleted && getFileBaseName(im) === getFileBaseName(n) && (im.folder || "General") === (n.folder || "General")));
-            notes = importedNotes.concat(localOnly);
+            notes = importedNotes.filter(n => !isTombstoned(n.folder, getFileBaseName(n)));
           }
           saveLocalState();
         } catch (e) {}
@@ -900,7 +933,14 @@
     function renderNotes() {
       updateStatsAndFolders();
       const container = document.getElementById("notesContainer");
+      const trashToolbar = document.getElementById("trashToolbar");
       const list = getVisibleNotes();
+
+      if (currentViewFilter.type === "trash" && list.length > 0) {
+        trashToolbar.classList.add("open");
+      } else {
+        trashToolbar.classList.remove("open");
+      }
 
       if (list.length === 0) {
         container.innerHTML = currentViewFilter.type === "trash"
@@ -1135,10 +1175,27 @@
           }
         }
       });
-      notes = notes.filter(n => !(selectedIds.has(n.id) && (n.deleted || currentViewFilter.type === "trash")));
+      notes = notes.filter(n => !selectedIds.has(n.id));
       saveLocalState();
       exitSelectionMode();
       toast("Deleted");
+    }
+
+    function emptyTrashAll() {
+      const trashed = notes.filter(n => !!n.deleted);
+      if (trashed.length === 0) return;
+      trashed.forEach(note => {
+        const fileBase = getFileBaseName(note);
+        const folderName = note.folder || "General";
+        markTombstone(folderName, fileBase);
+        if (window.AndroidBridge && typeof window.AndroidBridge.deleteNoteFileForever === "function") {
+          window.AndroidBridge.deleteNoteFileForever(folderName, fileBase, true);
+        }
+      });
+      notes = notes.filter(n => !n.deleted);
+      saveLocalState();
+      renderNotes();
+      toast("Trash emptied");
     }
 
     function createNewNote() {
