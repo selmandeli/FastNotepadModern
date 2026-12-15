@@ -393,7 +393,6 @@
 
   <div class="backdrop" id="backdrop" onclick="closeAllOverlays()"></div>
 
-  <!-- LEFT DRAWER MENU -->
   <aside class="left-drawer" id="leftDrawer">
     <div class="drawer-header">⚡ LiteNotePad</div>
     <div class="drawer-stat" id="drawerStats">📊 Total notes: 0</div>
@@ -404,13 +403,11 @@
     <button class="menu-btn" onclick="openAboutView(); closeAllOverlays();">ℹ️ About</button>
   </aside>
 
-  <!-- RIGHT THREE-DOTS DROPDOWN MENU -->
   <div class="right-dropdown" id="rightDropdown">
     <button class="menu-btn" onclick="setSort('name'); closeAllOverlays();">🔤 Sort by Name</button>
     <button class="menu-btn" onclick="setSort('date'); closeAllOverlays();">📅 Sort by Date Created</button>
   </div>
 
-  <!-- LONG-CLICK CONTEXT MODAL -->
   <div class="modal-box" id="contextModal">
     <div class="modal-title" id="contextModalTitle">Note Options</div>
     <button class="menu-btn" onclick="ctxOpen()">📖 Open</button>
@@ -420,7 +417,6 @@
     <button class="menu-btn" onclick="ctxSelectAll()">✅ Select All</button>
   </div>
 
-  <!-- MAIN LIST VIEW -->
   <div id="listView" class="view active">
     <div class="selection-bar" id="selectionBar">
       <span id="selectedCountLabel">1 selected</span>
@@ -456,7 +452,6 @@
     </div>
   </div>
 
-  <!-- EDITOR VIEW -->
   <div id="editorView" class="view">
     <div class="appbar">
       <div class="appbar-left">
@@ -472,7 +467,6 @@
     <textarea id="noteBody" class="editor-textarea" placeholder="Write your note here..." oninput="autoSaveNote()"></textarea>
   </div>
 
-  <!-- SETTINGS VIEW -->
   <div id="settingsView" class="view">
     <div class="appbar">
       <div class="appbar-left">
@@ -516,7 +510,6 @@
     </div>
   </div>
 
-  <!-- ABOUT VIEW -->
   <div id="aboutView" class="view">
     <div class="appbar">
       <div class="appbar-left">
@@ -628,13 +621,16 @@
       notes = notes.filter(n => !isTombstoned(getFileBaseName(n)));
       applySettingsToUI();
       setupEditorLongPressPaste();
+      setupSwipeGestures();
       syncFromDevice();
     }
 
     function saveLocalState() {
-      localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(appSettings));
-      localStorage.setItem(DELETED_KEYS_KEY, JSON.stringify(Array.from(deletedKeys)));
+      try {
+        localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(appSettings));
+        localStorage.setItem(DELETED_KEYS_KEY, JSON.stringify(Array.from(deletedKeys)));
+      } catch (e) {}
     }
 
     function syncFromDevice() {
@@ -722,9 +718,11 @@
     }
 
     function toast(msg) {
-      if (window.AndroidBridge && typeof window.AndroidBridge.showToast === "function") {
-        window.AndroidBridge.showToast(msg);
-      }
+      try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.showToast === "function") {
+          window.AndroidBridge.showToast(msg);
+        }
+      } catch (e) {}
     }
 
     function simpleCipher(text, pass) {
@@ -738,13 +736,23 @@
     }
 
     function encodeNoteContent(plain, pass) {
-      const xored = simpleCipher(plain, pass);
-      return "ENC::" + btoa(unescape(encodeURIComponent(xored)));
+      try {
+        const xored = simpleCipher(plain, pass);
+        const bytes = new TextEncoder().encode(xored);
+        let bin = "";
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        return "ENC::" + btoa(bin);
+      } catch (e) {
+        return plain;
+      }
     }
 
     function decodeNoteContent(encoded, pass) {
       if (!encoded.startsWith("ENC::")) return encoded;
-      const raw = decodeURIComponent(escape(atob(encoded.slice(5))));
+      const bin = atob(encoded.slice(5));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const raw = new TextDecoder().decode(bytes);
       return simpleCipher(raw, pass);
     }
 
@@ -872,7 +880,7 @@
       if (list.length === 0) {
         container.innerHTML = currentViewMode === "trash"
           ? "<p style='color:var(--text-muted);'>🗑️ Trash is empty.</p>"
-          : "<p style='color:var(--text-muted);'>📄 No notes yet. Tap + to create one.</p>";
+          : "<p style='color:var(--text-muted);'>📄 No notes yet. Tap + or swipe to create one.</p>";
         return;
       }
 
@@ -1184,22 +1192,66 @@
         toast("Pasted from clipboard");
       };
 
-      if (window.AndroidBridge && typeof window.AndroidBridge.getClipboardText === "function") {
-        const nativeText = window.AndroidBridge.getClipboardText();
-        if (nativeText) {
-          insertText(nativeText);
-          return;
+      try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.getClipboardText === "function") {
+          const nativeText = window.AndroidBridge.getClipboardText();
+          if (nativeText) {
+            insertText(nativeText);
+            return;
+          }
         }
+      } catch (e) {}
+
+      toast("Clipboard is empty");
+    }
+
+    function setupSwipeGestures() {
+      const listEl = document.getElementById("listView");
+      const editorEl = document.getElementById("editorView");
+      const threshold = 75;
+
+      if (listEl) {
+        let lx = 0, ly = 0, lActive = false;
+        listEl.addEventListener("touchstart", (e) => {
+          if (selectionMode || currentViewMode === "trash") return;
+          if (document.getElementById("backdrop").classList.contains("open")) return;
+          if (!e.touches || e.touches.length !== 1) return;
+          lx = e.touches[0].clientX;
+          ly = e.touches[0].clientY;
+          lActive = true;
+        }, { passive: true });
+
+        listEl.addEventListener("touchend", (e) => {
+          if (!lActive) return;
+          lActive = false;
+          if (!e.changedTouches || e.changedTouches.length === 0) return;
+          const dx = e.changedTouches[0].clientX - lx;
+          const dy = e.changedTouches[0].clientY - ly;
+          if (Math.abs(dx) >= threshold && Math.abs(dx) > Math.abs(dy) * 1.4) {
+            createNewNote();
+          }
+        }, { passive: true });
       }
 
-      if (navigator.clipboard && typeof navigator.clipboard.readText === "function") {
-        navigator.clipboard.readText().then(txt => {
-          insertText(txt || "");
-        }).catch(() => {
-          toast("Clipboard is empty");
-        });
-      } else {
-        toast("Clipboard is empty");
+      if (editorEl) {
+        let ex = 0, ey = 0, eActive = false;
+        editorEl.addEventListener("touchstart", (e) => {
+          if (!e.touches || e.touches.length !== 1) return;
+          ex = e.touches[0].clientX;
+          ey = e.touches[0].clientY;
+          eActive = true;
+        }, { passive: true });
+
+        editorEl.addEventListener("touchend", (e) => {
+          if (!eActive) return;
+          eActive = false;
+          if (!e.changedTouches || e.changedTouches.length === 0) return;
+          const dx = e.changedTouches[0].clientX - ex;
+          const dy = e.changedTouches[0].clientY - ey;
+          if (Math.abs(dx) >= threshold && Math.abs(dx) > Math.abs(dy) * 1.4) {
+            closeEditor();
+          }
+        }, { passive: true });
       }
     }
 
@@ -1250,14 +1302,16 @@
     }
 
     function syncNoteToFile(note, oldTitle) {
-      if (window.AndroidBridge && typeof window.AndroidBridge.saveNoteFile === "function") {
-        window.AndroidBridge.saveNoteFile(
-          getFileBaseName(note),
-          note.content || "",
-          oldTitle || "",
-          !!note.deleted
-        );
-      }
+      try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.saveNoteFile === "function") {
+          window.AndroidBridge.saveNoteFile(
+            getFileBaseName(note),
+            note.content || "",
+            oldTitle || "",
+            !!note.deleted
+          );
+        }
+      } catch (e) {}
     }
 
     function closeEditor() {
@@ -1308,9 +1362,11 @@
       if (note) {
         const fileBase = getFileBaseName(note);
         markTombstone(fileBase);
-        if (window.AndroidBridge && typeof window.AndroidBridge.deleteNoteFileForever === "function") {
-          window.AndroidBridge.deleteNoteFileForever(fileBase, true);
-        }
+        try {
+          if (window.AndroidBridge && typeof window.AndroidBridge.deleteNoteFileForever === "function") {
+            window.AndroidBridge.deleteNoteFileForever(fileBase, true);
+          }
+        } catch (e) {}
       }
       notes = notes.filter(n => n.id !== id);
       saveLocalState();
@@ -1352,9 +1408,11 @@
         openAllNotes();
         return true;
       }
-      if (window.AndroidBridge && typeof window.AndroidBridge.exitApp === "function") {
-        window.AndroidBridge.exitApp();
-      }
+      try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.exitApp === "function") {
+          window.AndroidBridge.exitApp();
+        }
+      } catch (e) {}
       return true;
     }
 
