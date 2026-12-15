@@ -1,78 +1,198 @@
 <!DOCTYPE html>
-<html lang="bg">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
   <title>FastNotepad</title>
   <style>
-    * { box-sizing: border-box; }
+    :root {
+      --bg: #121212;
+      --surface: #1e1e1e;
+      --surface-alt: #262626;
+      --border: #323232;
+      --text: #f3f3f3;
+      --text-muted: #a0a0a0;
+      --accent: #2e7d32;
+      --selected-bg: rgba(46, 125, 50, 0.25);
+      --selected-border: #4caf50;
+      --font-family: Arial, sans-serif;
+      --font-size: 16px;
+    }
+
+    body.theme-light {
+      --bg: #f5f5f5;
+      --surface: #ffffff;
+      --surface-alt: #ececec;
+      --border: #dcdcdc;
+      --text: #181818;
+      --text-muted: #666666;
+      --accent: #2e7d32;
+      --selected-bg: rgba(46, 125, 50, 0.14);
+      --selected-border: #2e7d32;
+    }
+
+    body.theme-sepia {
+      --bg: #f4ecd8;
+      --surface: #fbf6e9;
+      --surface-alt: #eadfc5;
+      --border: #d5c7a7;
+      --text: #3b2f1e;
+      --text-muted: #75634a;
+      --accent: #6d4c41;
+      --selected-bg: rgba(109, 76, 65, 0.16);
+      --selected-border: #6d4c41;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
     body {
       margin: 0;
-      font-family: Arial, sans-serif;
-      background: #121212;
-      color: #f5f5f5;
+      font-family: var(--font-family);
+      font-size: var(--font-size);
+      background: var(--bg);
+      color: var(--text);
+      user-select: none;
     }
+
     .view { display: none; min-height: 100vh; }
     .view.active { display: block; }
+
     .appbar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 12px 14px;
-      background: #1e1e1e;
-      border-bottom: 1px solid #2c2c2c;
+      padding: 10px 12px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
       position: sticky;
       top: 0;
       z-index: 10;
     }
+
     .appbar-left, .appbar-right {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 4px;
     }
+
     .appbar-title {
       font-size: 18px;
       font-weight: bold;
       margin-left: 6px;
     }
+
     .icon-btn {
       background: transparent;
-      color: #ffffff;
+      color: var(--text);
       border: none;
-      font-size: 20px;
+      font-size: 19px;
       padding: 8px 10px;
       border-radius: 8px;
       cursor: pointer;
     }
-    .icon-btn:active { background: #333333; }
+
+    .icon-btn:active {
+      background: var(--surface-alt);
+    }
+
+    .selection-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      background: var(--accent);
+      color: #ffffff;
+      position: sticky;
+      top: 0;
+      z-index: 15;
+    }
+
+    .selection-bar.open { display: flex; }
+
+    .selection-actions {
+      display: flex;
+      gap: 6px;
+    }
+
+    .sel-btn {
+      background: rgba(255,255,255,0.18);
+      color: #ffffff;
+      border: none;
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
     .search-bar {
       display: none;
       padding: 8px 12px;
-      background: #181818;
+      background: var(--surface-alt);
       gap: 8px;
-      border-bottom: 1px solid #2c2c2c;
+      border-bottom: 1px solid var(--border);
     }
+
     .search-bar.open { display: flex; }
+
     .search-bar input {
       flex: 1;
-      padding: 10px 12px;
+      padding: 9px 12px;
       border-radius: 8px;
-      border: 1px solid #3a3a3a;
-      background: #222222;
-      color: #ffffff;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
       font-size: 15px;
     }
-    .content { padding: 14px; padding-bottom: 90px; }
-    .note-card {
-      background: #1e1e1e;
-      border: 1px solid #2e2e2e;
-      border-radius: 10px;
+
+    .content {
       padding: 14px;
+      padding-bottom: 92px;
+    }
+
+    .note-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px 14px;
       margin-bottom: 10px;
       cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
     }
-    .note-title { font-size: 16px; font-weight: bold; margin-bottom: 6px; }
-    .note-preview { font-size: 14px; color: #bdbdbd; white-space: pre-wrap; }
+
+    .note-card.selected {
+      background: var(--selected-bg);
+      border-color: var(--selected-border);
+    }
+
+    .note-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 4px;
+    }
+
+    .note-title {
+      font-size: 1.05em;
+      font-weight: bold;
+    }
+
+    .note-meta {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .note-preview {
+      font-size: 0.95em;
+      color: var(--text-muted);
+      white-space: pre-wrap;
+      max-height: 72px;
+      overflow: hidden;
+    }
+
     .fab {
       position: fixed;
       right: 20px;
@@ -81,211 +201,1022 @@
       height: 56px;
       border-radius: 50%;
       border: none;
-      background: #2e7d32;
+      background: var(--accent);
       color: #ffffff;
       font-size: 30px;
       cursor: pointer;
       box-shadow: 0 4px 12px rgba(0,0,0,0.45);
     }
+
     .editor-title-input {
       width: 100%;
       padding: 14px;
-      font-size: 18px;
-      background: #1a1a1a;
-      color: #ffffff;
+      font-size: 1.15em;
+      font-weight: bold;
+      font-family: var(--font-family);
+      background: var(--surface);
+      color: var(--text);
       border: none;
-      border-bottom: 1px solid #2e2e2e;
+      border-bottom: 1px solid var(--border);
     }
+
     .editor-textarea {
       width: 100%;
-      min-height: calc(100vh - 120px);
+      min-height: calc(100vh - 115px);
       padding: 14px;
-      font-size: 16px;
+      font-size: var(--font-size);
+      font-family: var(--font-family);
       line-height: 1.5;
-      background: #121212;
-      color: #ffffff;
+      background: var(--bg);
+      color: var(--text);
       border: none;
       resize: vertical;
+      user-select: text;
     }
-    .menu-dropdown {
+
+    .backdrop {
       display: none;
       position: fixed;
-      top: 56px;
-      right: 12px;
-      background: #242424;
-      border: 1px solid #3b3b3b;
-      border-radius: 10px;
-      min-width: 210px;
-      z-index: 30;
-      box-shadow: 0 6px 18px rgba(0,0,0,0.5);
+      inset: 0;
+      background: rgba(0,0,0,0.55);
+      z-index: 25;
     }
-    .menu-dropdown.open { display: block; }
-    .menu-item {
-      display: block;
+
+    .backdrop.open { display: block; }
+
+    .left-drawer {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: 275px;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      z-index: 30;
+      padding: 16px;
+      overflow-y: auto;
+    }
+
+    .left-drawer.open { display: block; }
+
+    .drawer-header {
+      font-size: 19px;
+      font-weight: bold;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .drawer-stat {
+      background: var(--surface-alt);
+      padding: 10px 12px;
+      border-radius: 8px;
+      margin-bottom: 14px;
+      font-size: 14px;
+    }
+
+    .menu-btn {
+      display: flex;
+      align-items: center;
+      gap: 10px;
       width: 100%;
       text-align: left;
       background: transparent;
-      color: #ffffff;
+      color: var(--text);
       border: none;
-      padding: 12px 16px;
+      padding: 11px 10px;
+      border-radius: 8px;
       font-size: 15px;
       cursor: pointer;
     }
-    .menu-item:hover { background: #333333; }
+
+    .menu-btn:active {
+      background: var(--surface-alt);
+    }
+
+    .drawer-section-title {
+      font-size: 12px;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-top: 14px;
+      margin-bottom: 6px;
+      letter-spacing: 0.5px;
+    }
+
+    .right-dropdown {
+      display: none;
+      position: fixed;
+      top: 52px;
+      right: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      min-width: 225px;
+      z-index: 35;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+      padding: 6px;
+    }
+
+    .right-dropdown.open { display: block; }
+
+    .modal-box {
+      display: none;
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 88%;
+      max-width: 340px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      z-index: 40;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.55);
+    }
+
+    .modal-box.open { display: block; }
+
+    .modal-title {
+      font-size: 16px;
+      font-weight: bold;
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .setting-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+
+    .setting-card h3 {
+      margin: 0 0 8px 0;
+      font-size: 16px;
+    }
+
+    .setting-card p {
+      margin: 0 0 10px 0;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    select, .form-input {
+      width: 100%;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 15px;
+      margin-bottom: 8px;
+    }
+
+    .primary-btn {
+      background: var(--accent);
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 14px;
+      cursor: pointer;
+    }
   </style>
 </head>
 <body>
+
+  <div class="backdrop" id="backdrop" onclick="closeAllOverlays()"></div>
+
+  <!-- LEFT DRAWER MENU -->
+  <aside class="left-drawer" id="leftDrawer">
+    <div class="drawer-header">🗒️ FastNotepad</div>
+    <div class="drawer-stat" id="drawerStats">📊 Total notes: 0</div>
+
+    <button class="menu-btn" onclick="openAllNotes(); closeAllOverlays();">📝 All Notes</button>
+    <button class="menu-btn" onclick="openTrashView(); closeAllOverlays();">🗑️ Trash</button>
+    <button class="menu-btn" onclick="openSettingsView(); closeAllOverlays();">⚙️ Settings</button>
+    <button class="menu-btn" onclick="openAboutView(); closeAllOverlays();">ℹ️ About</button>
+
+    <div class="drawer-section-title">📂 Folders</div>
+    <div id="drawerFoldersList"></div>
+  </aside>
+
+  <!-- RIGHT THREE-DOTS DROPDOWN MENU -->
+  <div class="right-dropdown" id="rightDropdown">
+    <button class="menu-btn" onclick="setSort('name'); closeAllOverlays();">🔤 Sort by Name</button>
+    <button class="menu-btn" onclick="setSort('date'); closeAllOverlays();">📅 Sort by Date Created</button>
+    <button class="menu-btn" onclick="promptNewFolder(); closeAllOverlays();">📁 New Folder</button>
+  </div>
+
+  <!-- LONG-CLICK CONTEXT MODAL -->
+  <div class="modal-box" id="contextModal">
+    <div class="modal-title" id="contextModalTitle">Note Options</div>
+    <button class="menu-btn" onclick="ctxOpen()">📖 Open</button>
+    <button class="menu-btn" onclick="ctxClone()">📋 Clone</button>
+    <button class="menu-btn" onclick="ctxDelete()">🗑️ Delete</button>
+    <button class="menu-btn" onclick="ctxMove()">📂 Move</button>
+    <button class="menu-btn" onclick="ctxSelect()">☑️ Select</button>
+    <button class="menu-btn" onclick="ctxSelectAll()">✅ Select All</button>
+  </div>
+
+  <!-- MOVE TO FOLDER MODAL -->
+  <div class="modal-box" id="moveModal">
+    <div class="modal-title">📂 Move to Folder</div>
+    <div id="moveFoldersList"></div>
+    <button class="menu-btn" onclick="closeAllOverlays()">✖️ Cancel</button>
+  </div>
+
+  <!-- MAIN LIST VIEW -->
   <div id="listView" class="view active">
-    <div class="appbar">
+    <div class="selection-bar" id="selectionBar">
+      <span id="selectedCountLabel">1 selected</span>
+      <div class="selection-actions">
+        <button class="sel-btn" onclick="selectAllVisible()">✅ All</button>
+        <button class="sel-btn" onclick="openMoveModalForSelected()">📂 Move</button>
+        <button class="sel-btn" onclick="deleteSelectedNotes()">🗑️ Delete</button>
+        <button class="sel-btn" onclick="exitSelectionMode()">✖️</button>
+      </div>
+    </div>
+
+    <div class="appbar" id="mainAppbar">
       <div class="appbar-left">
-        <button class="icon-btn" onclick="toggleMenu()">☰</button>
-        <div class="appbar-title" id="currentFolderTitle">Моите бележки</div>
+        <button class="icon-btn" onclick="openDrawer()">☰</button>
+        <div class="appbar-title" id="currentFolderTitle">All Notes</div>
       </div>
       <div class="appbar-right">
         <button class="icon-btn" onclick="toggleSearch()">🔍</button>
-        <button class="icon-btn" onclick="toggleMenu()">⋮</button>
+        <button class="icon-btn" onclick="toggleRightDropdown()">⋮</button>
       </div>
     </div>
 
     <div class="search-bar" id="searchBar">
-      <input type="text" id="searchInput" placeholder="Търсене в бележките..." oninput="renderNotes()" />
-      <button class="icon-btn" onclick="clearSearch()">✕</button>
+      <input type="text" id="searchInput" placeholder="Search notes..." oninput="renderNotes()" />
+      <button class="icon-btn" onclick="clearSearch()">✖️</button>
     </div>
 
     <div class="content">
       <div id="notesContainer"></div>
-      <button class="fab" onclick="createNewNote()">+</button>
+      <button class="fab" id="fabAddNote" onclick="createNewNote()">+</button>
     </div>
   </div>
 
+  <!-- EDITOR VIEW -->
   <div id="editorView" class="view">
     <div class="appbar">
       <div class="appbar-left">
         <button class="icon-btn" onclick="closeEditor()">←</button>
-        <div class="appbar-title">Редактор</div>
+        <div class="appbar-title">Edit Note</div>
       </div>
       <div class="appbar-right">
-        <button class="icon-btn" onclick="exportCurrentNote()">💾</button>
-        <button class="icon-btn" onclick="deleteCurrentNote()">🗑</button>
+        <button class="icon-btn" id="btnLockNote" onclick="toggleEncryptCurrentNote()" title="Encrypt / Decrypt">🔓</button>
+        <button class="icon-btn" onclick="deleteCurrentNote()" title="Delete">🗑️</button>
       </div>
     </div>
-    <input type="text" id="noteTitle" class="editor-title-input" placeholder="Заглавие на бележката..." oninput="autoSaveNote()" />
-    <textarea id="noteBody" class="editor-textarea" placeholder="Напишете бележката си тук..." oninput="autoSaveNote()"></textarea>
+    <input type="text" id="noteTitle" class="editor-title-input" placeholder="Note title..." oninput="autoSaveNote()" />
+    <textarea id="noteBody" class="editor-textarea" placeholder="Write your note here..." oninput="autoSaveNote()"></textarea>
   </div>
 
-  <div class="menu-dropdown" id="topMenu">
-    <button class="menu-item" onclick="createNewNote(); closeMenu();">➕ Нова бележка</button>
-    <button class="menu-item" onclick="pickFolder(); closeMenu();">📁 Свържи папка</button>
-    <button class="menu-item" onclick="syncFromFolder(); closeMenu();">🔄 Зареди от папка</button>
-    <button class="menu-item" onclick="exitAppSafe(); closeMenu();">🚪 Изход</button>
+  <!-- SETTINGS VIEW -->
+  <div id="settingsView" class="view">
+    <div class="appbar">
+      <div class="appbar-left">
+        <button class="icon-btn" onclick="openAllNotes()">←</button>
+        <div class="appbar-title">⚙️ Settings</div>
+      </div>
+    </div>
+    <div class="content">
+      <div class="setting-card">
+        <h3>🎨 Theme</h3>
+        <p>Choose the visual appearance of the app.</p>
+        <select id="themeSelect" onchange="changeTheme(this.value)">
+          <option value="dark">🌙 Dark Theme</option>
+          <option value="light">☀️ Light Theme</option>
+          <option value="sepia">📜 Sepia Theme</option>
+        </select>
+      </div>
+
+      <div class="setting-card">
+        <h3>🔤 Font & Size</h3>
+        <p>Customize font family and text size for reading and editing.</p>
+        <select id="fontFamilySelect" onchange="changeFontFamily(this.value)">
+          <option value="Arial, sans-serif">Sans-Serif (Default)</option>
+          <option value="Georgia, serif">Serif (Classic)</option>
+          <option value="'Courier New', monospace">Monospace (Code)</option>
+        </select>
+        <select id="fontSizeSelect" onchange="changeFontSize(this.value)">
+          <option value="14px">Small (14px)</option>
+          <option value="16px">Medium (16px)</option>
+          <option value="19px">Large (19px)</option>
+          <option value="22px">Extra Large (22px)</option>
+        </select>
+      </div>
+
+      <div class="setting-card">
+        <h3>🔒 Encryption</h3>
+        <p>Set a master password to lock and unlock sensitive notes.</p>
+        <input type="password" id="encryptionPassInput" class="form-input" placeholder="Enter encryption password..." />
+        <button class="primary-btn" onclick="saveEncryptionPassword()">💾 Save Password</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ABOUT VIEW -->
+  <div id="aboutView" class="view">
+    <div class="appbar">
+      <div class="appbar-left">
+        <button class="icon-btn" onclick="openAllNotes()">←</button>
+        <div class="appbar-title">ℹ️ About</div>
+      </div>
+    </div>
+    <div class="content">
+      <div class="setting-card">
+        <h3>🗒️ FastNotepad Modern v1.0</h3>
+        <p>Fast, clean notepad synced directly with your device storage so you can access notes both inside the app and through your File Explorer.</p>
+        <p id="storagePathInfo"></p>
+        <p id="aboutStatsInfo"></p>
+      </div>
+    </div>
   </div>
 
   <script>
-    const STORAGE_KEY = "fastnotepad_notes_v1";
-    let notes = [];
-    let currentNoteId = null;
+    const NOTES_KEY = "fn_notes_v1";
+    const FOLDERS_KEY = "fn_folders_v1";
+    const SETTINGS_KEY = "fn_settings_v1";
 
-    function loadNotes() {
+    let notes = [];
+    let folders = ["General"];
+    let appSettings = {
+      theme: "dark",
+      fontFamily: "Arial, sans-serif",
+      fontSize: "16px",
+      masterPassword: ""
+    };
+
+    let currentNoteId = null;
+    let prevSavedTitle = "";
+    let prevSavedFolder = "General";
+
+    let currentViewFilter = { type: "all", folder: "General" };
+    let sortMode = "date";
+
+    let selectionMode = false;
+    let selectedIds = new Set();
+    let contextTargetId = null;
+    let pressTimer = null;
+    let longPressTriggered = false;
+
+    function loadState() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        notes = raw ? JSON.parse(raw) : [];
-      } catch (e) {
-        notes = [];
+        const s = localStorage.getItem(SETTINGS_KEY);
+        if (s) appSettings = Object.assign(appSettings, JSON.parse(s));
+      } catch (e) {}
+
+      try {
+        const f = localStorage.getItem(FOLDERS_KEY);
+        if (f) folders = JSON.parse(f);
+      } catch (e) {}
+
+      try {
+        const n = localStorage.getItem(NOTES_KEY);
+        if (n) notes = JSON.parse(n);
+      } catch (e) {}
+
+      applySettingsToUI();
+      syncFromDevice();
+    }
+
+    function saveLocalState() {
+      localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
+      localStorage.setItem(FOLDERS_KEY, JSON.stringify(folders));
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(appSettings));
+    }
+
+    function syncFromDevice() {
+      if (window.AndroidBridge && typeof window.AndroidBridge.readAllFromDevice === "function") {
+        try {
+          const raw = window.AndroidBridge.readAllFromDevice();
+          const data = JSON.parse(raw || "{}");
+          if (Array.isArray(data.folders) && data.folders.length > 0) {
+            data.folders.forEach(fn => {
+              if (!folders.includes(fn)) folders.push(fn);
+            });
+          }
+          if (Array.isArray(data.notes)) {
+            const encryptedMap = {};
+            notes.forEach(oldN => {
+              if (oldN.encrypted) {
+                encryptedMap[(oldN.folder || "General") + "::" + (oldN.title || "")] = true;
+              }
+            });
+
+            if (data.notes.length > 0) {
+              notes = data.notes.map((item, idx) => {
+                const key = (item.folder || "General") + "::" + (item.title || "");
+                return {
+                  id: "n_" + idx + "_" + (item.updatedAt || Date.now()),
+                  title: item.title || "Untitled",
+                  content: item.content || "",
+                  folder: item.folder || "General",
+                  deleted: !!item.deleted,
+                  encrypted: !!encryptedMap[key] || String(item.content || "").startsWith("ENC::"),
+                  createdAt: item.updatedAt || Date.now(),
+                  updatedAt: item.updatedAt || Date.now()
+                };
+              });
+            }
+          }
+          saveLocalState();
+        } catch (e) {}
+      }
+      renderNotes();
+    }
+
+    function applySettingsToUI() {
+      document.body.classList.remove("theme-light", "theme-sepia");
+      if (appSettings.theme === "light") document.body.classList.add("theme-light");
+      if (appSettings.theme === "sepia") document.body.classList.add("theme-sepia");
+
+      document.documentElement.style.setProperty("--font-family", appSettings.fontFamily);
+      document.documentElement.style.setProperty("--font-size", appSettings.fontSize);
+
+      document.getElementById("themeSelect").value = appSettings.theme;
+      document.getElementById("fontFamilySelect").value = appSettings.fontFamily;
+      document.getElementById("fontSizeSelect").value = appSettings.fontSize;
+      document.getElementById("encryptionPassInput").value = appSettings.masterPassword || "";
+    }
+
+    function changeTheme(val) {
+      appSettings.theme = val;
+      saveLocalState();
+      applySettingsToUI();
+    }
+
+    function changeFontFamily(val) {
+      appSettings.fontFamily = val;
+      saveLocalState();
+      applySettingsToUI();
+    }
+
+    function changeFontSize(val) {
+      appSettings.fontSize = val;
+      saveLocalState();
+      applySettingsToUI();
+    }
+
+    function saveEncryptionPassword() {
+      const pw = document.getElementById("encryptionPassInput").value.trim();
+      appSettings.masterPassword = pw;
+      saveLocalState();
+      toast(pw ? "Encryption password saved" : "Encryption password cleared");
+    }
+
+    function toast(msg) {
+      if (window.AndroidBridge && typeof window.AndroidBridge.showToast === "function") {
+        window.AndroidBridge.showToast(msg);
       }
     }
 
-    function saveNotes() {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
+    function simpleCipher(text, pass) {
+      if (!pass) return text;
+      let out = "";
+      for (let i = 0; i < text.length; i++) {
+        const c = text.charCodeAt(i) ^ pass.charCodeAt(i % pass.length);
+        out += String.fromCharCode(c);
+      }
+      return out;
+    }
+
+    function encodeNoteContent(plain, pass) {
+      const xored = simpleCipher(plain, pass);
+      return "ENC::" + btoa(unescape(encodeURIComponent(xored)));
+    }
+
+    function decodeNoteContent(encoded, pass) {
+      if (!encoded.startsWith("ENC::")) return encoded;
+      const raw = decodeURIComponent(escape(atob(encoded.slice(5))));
+      return simpleCipher(raw, pass);
+    }
+
+    function updateStatsAndFolders() {
+      const activeCount = notes.filter(n => !n.deleted).length;
+      const trashCount = notes.filter(n => n.deleted).length;
+      document.getElementById("drawerStats").textContent =
+        `📊 Total notes: ${activeCount} (🗑️ Trash: ${trashCount})`;
+
+      const listEl = document.getElementById("drawerFoldersList");
+      listEl.innerHTML = folders.map(f =>
+        `<button class="menu-btn" onclick="openFolder('${escapeAttr(f)}'); closeAllOverlays();">📁 ${escapeHtml(f)}</button>`
+      ).join("");
+    }
+
+    function openDrawer() {
+      updateStatsAndFolders();
+      document.getElementById("leftDrawer").classList.add("open");
+      document.getElementById("backdrop").classList.add("open");
+    }
+
+    function toggleRightDropdown() {
+      const dd = document.getElementById("rightDropdown");
+      const isOpen = dd.classList.contains("open");
+      closeAllOverlays();
+      if (!isOpen) {
+        dd.classList.add("open");
+        document.getElementById("backdrop").classList.add("open");
+      }
+    }
+
+    function closeAllOverlays() {
+      document.getElementById("leftDrawer").classList.remove("open");
+      document.getElementById("rightDropdown").classList.remove("open");
+      document.getElementById("contextModal").classList.remove("open");
+      document.getElementById("moveModal").classList.remove("open");
+      document.getElementById("backdrop").classList.remove("open");
+    }
+
+    function showView(id) {
+      ["listView", "editorView", "settingsView", "aboutView"].forEach(v => {
+        document.getElementById(v).classList.remove("active");
+      });
+      document.getElementById(id).classList.add("active");
+    }
+
+    function openAllNotes() {
+      exitSelectionMode();
+      currentViewFilter = { type: "all", folder: "General" };
+      document.getElementById("currentFolderTitle").textContent = "All Notes";
+      document.getElementById("fabAddNote").style.display = "block";
+      showView("listView");
+      renderNotes();
+    }
+
+    function openFolder(folderName) {
+      exitSelectionMode();
+      currentViewFilter = { type: "folder", folder: folderName };
+      document.getElementById("currentFolderTitle").textContent = folderName;
+      document.getElementById("fabAddNote").style.display = "block";
+      showView("listView");
+      renderNotes();
+    }
+
+    function openTrashView() {
+      exitSelectionMode();
+      currentViewFilter = { type: "trash", folder: "" };
+      document.getElementById("currentFolderTitle").textContent = "Trash";
+      document.getElementById("fabAddNote").style.display = "none";
+      showView("listView");
+      renderNotes();
+    }
+
+    function openSettingsView() {
+      exitSelectionMode();
+      showView("settingsView");
+    }
+
+    function openAboutView() {
+      exitSelectionMode();
+      const activeCount = notes.filter(n => !n.deleted).length;
+      document.getElementById("aboutStatsInfo").textContent =
+        `📊 Active notes: ${activeCount} | 📁 Folders: ${folders.length}`;
+      if (window.AndroidBridge && typeof window.AndroidBridge.getStoragePath === "function") {
+        document.getElementById("storagePathInfo").textContent =
+          "📂 Folder path: " + window.AndroidBridge.getStoragePath();
+      }
+      showView("aboutView");
+    }
+
+    function setSort(mode) {
+      sortMode = mode;
+      renderNotes();
+      toast(mode === "name" ? "Sorted by Name" : "Sorted by Date Created");
+    }
+
+    function promptNewFolder() {
+      const name = prompt("Enter new folder name:");
+      if (!name) return;
+      const clean = name.trim();
+      if (!clean) return;
+      if (!folders.includes(clean)) {
+        folders.push(clean);
+        saveLocalState();
+        if (window.AndroidBridge && typeof window.AndroidBridge.createFolder === "function") {
+          window.AndroidBridge.createFolder(clean);
+        }
+      }
+      openFolder(clean);
+    }
+
+    function getVisibleNotes() {
+      const query = (document.getElementById("searchInput").value || "").toLowerCase().trim();
+      let list = notes.filter(n => {
+        if (currentViewFilter.type === "trash") return !!n.deleted;
+        if (n.deleted) return false;
+        if (currentViewFilter.type === "folder") return (n.folder || "General") === currentViewFilter.folder;
+        return true;
+      });
+
+      if (query) {
+        list = list.filter(n =>
+          (n.title || "").toLowerCase().includes(query) ||
+          (!n.encrypted && (n.content || "").toLowerCase().includes(query))
+        );
+      }
+
+      if (sortMode === "name") {
+        list.sort((a, b) => (a.title || "Untitled").localeCompare(b.title || "Untitled"));
+      } else {
+        list.sort((a, b) => (b.createdAt || b.updatedAt || 0) - (a.createdAt || a.updatedAt || 0));
+      }
+      return list;
     }
 
     function renderNotes() {
+      updateStatsAndFolders();
       const container = document.getElementById("notesContainer");
-      const query = (document.getElementById("searchInput").value || "").toLowerCase().trim();
-      const filtered = notes.filter(n =>
-        (n.title || "").toLowerCase().includes(query) ||
-        (n.content || "").toLowerCase().includes(query)
-      );
+      const list = getVisibleNotes();
 
-      if (filtered.length === 0) {
-        container.innerHTML = "<p style='color:#9e9e9e;'>Няма бележки. Натисни + за да добавиш.</p>";
+      if (list.length === 0) {
+        container.innerHTML = currentViewFilter.type === "trash"
+          ? "<p style='color:var(--text-muted);'>🗑️ Trash is empty.</p>"
+          : "<p style='color:var(--text-muted);'>📝 No notes yet. Tap + to create one.</p>";
         return;
       }
 
-      container.innerHTML = filtered.map(n => `
-        <div class="note-card" onclick="openNote('${n.id}')">
-          <div class="note-title">${escapeHtml(n.title || "Без заглавие")}</div>
-          <div class="note-preview">${escapeHtml(n.content || "")}</div>
-        </div>
-      `).join("");
+      container.innerHTML = list.map(n => {
+        const isSel = selectedIds.has(n.id);
+        const dateStr = new Date(n.createdAt || n.updatedAt || Date.now()).toLocaleDateString();
+        const lockIcon = n.encrypted ? "🔒 " : "";
+        const previewText = n.encrypted ? "•••••••• (Encrypted note)" : (n.content || "");
+        const trashButtons = currentViewFilter.type === "trash"
+          ? `<div style="margin-top:8px; display:flex; gap:8px;">
+               <button class="sel-btn" style="background:var(--accent);" onclick="event.stopPropagation(); restoreNote('${n.id}')">♻️ Restore</button>
+               <button class="sel-btn" style="background:#b71c1c;" onclick="event.stopPropagation(); deleteForever('${n.id}')">❌ Delete Forever</button>
+             </div>`
+          : "";
+
+        return `
+          <div class="note-card ${isSel ? "selected" : ""}"
+               ontouchstart="startPress('${n.id}')"
+               ontouchend="endPress()"
+               ontouchmove="cancelPress()"
+               onmousedown="startPress('${n.id}')"
+               onmouseup="endPress()"
+               onmouseleave="cancelPress()"
+               onclick="handleCardClick('${n.id}')">
+            <div class="note-header">
+              <div class="note-title">${isSel ? "☑️ " : ""}${lockIcon}${escapeHtml(n.title || "Untitled")}</div>
+            </div>
+            <div class="note-meta">📁 ${escapeHtml(n.folder || "General")} • 📅 ${escapeHtml(dateStr)}</div>
+            <div class="note-preview">${escapeHtml(previewText)}</div>
+            ${trashButtons}
+          </div>
+        `;
+      }).join("");
     }
 
-    function escapeHtml(str) {
-      return String(str)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
+    function startPress(id) {
+      longPressTriggered = false;
+      clearTimeout(pressTimer);
+      pressTimer = setTimeout(() => {
+        longPressTriggered = true;
+        openContextMenu(id);
+      }, 500);
+    }
+
+    function endPress() {
+      clearTimeout(pressTimer);
+    }
+
+    function cancelPress() {
+      clearTimeout(pressTimer);
+    }
+
+    function handleCardClick(id) {
+      if (longPressTriggered) {
+        longPressTriggered = false;
+        return;
+      }
+      if (selectionMode) {
+        toggleSelectId(id);
+        return;
+      }
+      openNote(id);
+    }
+
+    function openContextMenu(id) {
+      contextTargetId = id;
+      const note = notes.find(n => n.id === id);
+      document.getElementById("contextModalTitle").textContent = note ? (note.title || "Untitled") : "Note Options";
+      document.getElementById("contextModal").classList.add("open");
+      document.getElementById("backdrop").classList.add("open");
+    }
+
+    function ctxOpen() {
+      const id = contextTargetId;
+      closeAllOverlays();
+      if (id) openNote(id);
+    }
+
+    function ctxClone() {
+      const id = contextTargetId;
+      closeAllOverlays();
+      const orig = notes.find(n => n.id === id);
+      if (!orig) return;
+      const copyTitle = (orig.title || "Untitled") + " (Copy)";
+      const cloned = {
+        id: "n_" + Date.now(),
+        title: copyTitle,
+        content: orig.content,
+        folder: orig.folder || "General",
+        deleted: false,
+        encrypted: orig.encrypted,
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      };
+      notes.unshift(cloned);
+      saveLocalState();
+      syncNoteToFile(cloned, "", "");
+      renderNotes();
+      toast("Note cloned");
+    }
+
+    function ctxDelete() {
+      const id = contextTargetId;
+      closeAllOverlays();
+      const note = notes.find(n => n.id === id);
+      if (!note) return;
+      const oldFolder = note.folder || "General";
+      note.deleted = true;
+      note.updatedAt = Date.now();
+      saveLocalState();
+      syncNoteToFile(note, oldFolder, note.title);
+      renderNotes();
+      toast("Moved to Trash");
+    }
+
+    function ctxMove() {
+      const id = contextTargetId;
+      closeAllOverlays();
+      if (!id) return;
+      selectedIds = new Set([id]);
+      openMoveModalForSelected();
+    }
+
+    function ctxSelect() {
+      const id = contextTargetId;
+      closeAllOverlays();
+      if (!id) return;
+      selectionMode = true;
+      selectedIds.add(id);
+      updateSelectionBar();
+      renderNotes();
+    }
+
+    function ctxSelectAll() {
+      closeAllOverlays();
+      selectAllVisible();
+    }
+
+    function toggleSelectId(id) {
+      if (selectedIds.has(id)) {
+        selectedIds.delete(id);
+      } else {
+        selectedIds.add(id);
+      }
+      if (selectedIds.size === 0) {
+        exitSelectionMode();
+      } else {
+        updateSelectionBar();
+        renderNotes();
+      }
+    }
+
+    function selectAllVisible() {
+      const visible = getVisibleNotes();
+      if (visible.length === 0) return;
+      selectionMode = true;
+      visible.forEach(n => selectedIds.add(n.id));
+      updateSelectionBar();
+      renderNotes();
+    }
+
+    function updateSelectionBar() {
+      const bar = document.getElementById("selectionBar");
+      const appbar = document.getElementById("mainAppbar");
+      if (selectionMode && selectedIds.size > 0) {
+        bar.classList.add("open");
+        appbar.style.display = "none";
+        document.getElementById("selectedCountLabel").textContent = `${selectedIds.size} selected`;
+      } else {
+        bar.classList.remove("open");
+        appbar.style.display = "flex";
+      }
+    }
+
+    function exitSelectionMode() {
+      selectionMode = false;
+      selectedIds.clear();
+      updateSelectionBar();
+      renderNotes();
+    }
+
+    function openMoveModalForSelected() {
+      const list = document.getElementById("moveFoldersList");
+      list.innerHTML = folders.map(f =>
+        `<button class="menu-btn" onclick="moveSelectedToFolder('${escapeAttr(f)}')">📁 ${escapeHtml(f)}</button>`
+      ).join("");
+      document.getElementById("moveModal").classList.add("open");
+      document.getElementById("backdrop").classList.add("open");
+    }
+
+    function moveSelectedToFolder(targetFolder) {
+      closeAllOverlays();
+      selectedIds.forEach(id => {
+        const note = notes.find(n => n.id === id);
+        if (note) {
+          const oldFolder = note.folder || "General";
+          note.folder = targetFolder;
+          note.deleted = false;
+          note.updatedAt = Date.now();
+          syncNoteToFile(note, oldFolder, note.title);
+        }
+      });
+      saveLocalState();
+      exitSelectionMode();
+      toast("Moved to " + targetFolder);
+    }
+
+    function deleteSelectedNotes() {
+      selectedIds.forEach(id => {
+        const note = notes.find(n => n.id === id);
+        if (note) {
+          if (note.deleted) {
+            if (window.AndroidBridge && typeof window.AndroidBridge.deleteNoteFileForever === "function") {
+              window.AndroidBridge.deleteNoteFileForever(note.folder || "General", note.title || "Untitled", true);
+            }
+          } else {
+            const oldFolder = note.folder || "General";
+            note.deleted = true;
+            note.updatedAt = Date.now();
+            syncNoteToFile(note, oldFolder, note.title);
+          }
+        }
+      });
+      notes = notes.filter(n => !(selectedIds.has(n.id) && n.deleted && currentViewFilter.type === "trash"));
+      saveLocalState();
+      exitSelectionMode();
+      toast("Deleted");
     }
 
     function createNewNote() {
-      const id = String(Date.now());
-      const newNote = { id, title: "", content: "", updatedAt: Date.now() };
+      const id = "n_" + Date.now();
+      const folder = currentViewFilter.type === "folder" ? currentViewFilter.folder : (folders[0] || "General");
+      const title = "Note " + (notes.length + 1);
+      const newNote = {
+        id,
+        title,
+        content: "",
+        folder,
+        deleted: false,
+        encrypted: false,
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      };
       notes.unshift(newNote);
-      saveNotes();
+      saveLocalState();
+      syncNoteToFile(newNote, "", "");
       openNote(id);
     }
 
     function openNote(id) {
       const note = notes.find(n => n.id === id);
       if (!note) return;
+
+      let plainBody = note.content || "";
+      if (note.encrypted || plainBody.startsWith("ENC::")) {
+        const pass = appSettings.masterPassword || prompt("Enter password to decrypt note:");
+        if (!pass) return;
+        try {
+          plainBody = decodeNoteContent(plainBody, pass);
+        } catch (e) {
+          toast("Wrong password");
+          return;
+        }
+      }
+
       currentNoteId = id;
+      prevSavedTitle = note.title || "Untitled";
+      prevSavedFolder = note.folder || "General";
+
       document.getElementById("noteTitle").value = note.title || "";
-      document.getElementById("noteBody").value = note.content || "";
-      document.getElementById("listView").classList.remove("active");
-      document.getElementById("editorView").classList.add("active");
+      document.getElementById("noteBody").value = plainBody;
+      document.getElementById("btnLockNote").textContent = note.encrypted ? "🔒" : "🔓";
+      showView("editorView");
+    }
+
+    function toggleEncryptCurrentNote() {
+      if (!currentNoteId) return;
+      const note = notes.find(n => n.id === currentNoteId);
+      if (!note) return;
+
+      if (!note.encrypted) {
+        if (!appSettings.masterPassword) {
+          const pw = prompt("Set an encryption password first:");
+          if (!pw) return;
+          appSettings.masterPassword = pw.trim();
+          saveLocalState();
+          applySettingsToUI();
+        }
+        note.encrypted = true;
+        document.getElementById("btnLockNote").textContent = "🔒";
+        toast("Note encrypted");
+      } else {
+        note.encrypted = false;
+        document.getElementById("btnLockNote").textContent = "🔓";
+        toast("Note decrypted");
+      }
+      autoSaveNote();
     }
 
     function autoSaveNote() {
       if (!currentNoteId) return;
       const note = notes.find(n => n.id === currentNoteId);
       if (!note) return;
-      note.title = document.getElementById("noteTitle").value;
-      note.content = document.getElementById("noteBody").value;
+
+      const rawTitle = document.getElementById("noteTitle").value.trim() || "Untitled";
+      const rawBody = document.getElementById("noteBody").value;
+
+      note.title = rawTitle;
+      note.content = note.encrypted && appSettings.masterPassword
+        ? encodeNoteContent(rawBody, appSettings.masterPassword)
+        : rawBody;
       note.updatedAt = Date.now();
-      saveNotes();
+
+      saveLocalState();
+      syncNoteToFile(note, prevSavedFolder, prevSavedTitle);
+      prevSavedTitle = note.title;
+      prevSavedFolder = note.folder || "General";
+    }
+
+    function syncNoteToFile(note, oldFolder, oldTitle) {
+      if (window.AndroidBridge && typeof window.AndroidBridge.saveNoteFile === "function") {
+        window.AndroidBridge.saveNoteFile(
+          note.folder || "General",
+          note.title || "Untitled",
+          note.content || "",
+          oldFolder || "",
+          oldTitle || "",
+          !!note.deleted
+        );
+      }
     }
 
     function closeEditor() {
       autoSaveNote();
       currentNoteId = null;
-      document.getElementById("editorView").classList.remove("active");
-      document.getElementById("listView").classList.add("active");
+      showView("listView");
       renderNotes();
     }
 
     function deleteCurrentNote() {
       if (!currentNoteId) return;
-      notes = notes.filter(n => n.id !== currentNoteId);
-      saveNotes();
-      closeEditor();
-    }
-
-    function exportCurrentNote() {
-      if (!currentNoteId) return;
       const note = notes.find(n => n.id === currentNoteId);
-      if (!note) return;
-      const fileName = (note.title || "бележка") + ".txt";
-      if (window.AndroidBridge && typeof window.AndroidBridge.saveTextFile === "function") {
-        window.AndroidBridge.saveTextFile(fileName, note.content || "", "text/plain");
+      if (note) {
+        const oldFolder = note.folder || "General";
+        note.deleted = true;
+        note.updatedAt = Date.now();
+        saveLocalState();
+        syncNoteToFile(note, oldFolder, note.title);
       }
+      currentNoteId = null;
+      showView("listView");
+      renderNotes();
+      toast("Moved to Trash");
     }
 
-    function toggleMenu() {
-      document.getElementById("topMenu").classList.toggle("open");
+    function restoreNote(id) {
+      const note = notes.find(n => n.id === id);
+      if (!note) return;
+      note.deleted = false;
+      note.updatedAt = Date.now();
+      saveLocalState();
+      syncNoteToFile(note, ".Trash", note.title);
+      renderNotes();
+      toast("Restored");
     }
 
-    function closeMenu() {
-      document.getElementById("topMenu").classList.remove("open");
+    function deleteForever(id) {
+      const note = notes.find(n => n.id === id);
+      if (note && window.AndroidBridge && typeof window.AndroidBridge.deleteNoteFileForever === "function") {
+        window.AndroidBridge.deleteNoteFileForever(note.folder || "General", note.title || "Untitled", true);
+      }
+      notes = notes.filter(n => n.id !== id);
+      saveLocalState();
+      renderNotes();
+      toast("Deleted permanently");
     }
 
     function toggleSearch() {
@@ -301,41 +1232,42 @@
       renderNotes();
     }
 
-    function pickFolder() {
-      if (window.AndroidBridge && typeof window.AndroidBridge.pickSyncFolder === "function") {
-        window.AndroidBridge.pickSyncFolder();
+    function handleAndroidBack() {
+      if (document.getElementById("backdrop").classList.contains("open")) {
+        closeAllOverlays();
+        return true;
       }
-    }
-
-    function syncFromFolder() {
-      if (window.AndroidBridge && typeof window.AndroidBridge.readNotesFromFolder === "function") {
-        try {
-          const jsonText = window.AndroidBridge.readNotesFromFolder();
-          const imported = JSON.parse(jsonText || "[]");
-          if (Array.isArray(imported) && imported.length > 0) {
-            imported.forEach(item => {
-              notes.unshift({
-                id: String(Date.now() + Math.random()),
-                title: item.title || "Бележка",
-                content: item.content || "",
-                updatedAt: item.updatedAt || Date.now()
-              });
-            });
-            saveNotes();
-            renderNotes();
-          }
-        } catch (e) {}
+      if (selectionMode) {
+        exitSelectionMode();
+        return true;
       }
-    }
-
-    function exitAppSafe() {
+      if (document.getElementById("editorView").classList.contains("active")) {
+        closeEditor();
+        return true;
+      }
+      if (!document.getElementById("listView").classList.contains("active")) {
+        openAllNotes();
+        return true;
+      }
       if (window.AndroidBridge && typeof window.AndroidBridge.exitApp === "function") {
         window.AndroidBridge.exitApp();
       }
+      return true;
     }
 
-    loadNotes();
-    renderNotes();
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function escapeAttr(str) {
+      return String(str).replace(/'/g, "\\'");
+    }
+
+    loadState();
   </script>
 </body>
 </html>
