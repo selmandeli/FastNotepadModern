@@ -1,21 +1,25 @@
 package com.fastnotepad.modern
 
 import android.Manifest
-import android.annotation.SuppressLint
-import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import android.util.Base64
-import android.webkit.*
+import android.os.Environment
+import android.provider.Settings
+import android.webkit.ConsoleMessage
+import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
-import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -25,40 +29,28 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
 
-    private val filePickerLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val results: Array<Uri>? = if (result.resultCode == Activity.RESULT_OK) {
+    private val filePickerLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             val data = result.data
-            when {
-                data?.clipData != null -> {
-                    val count = data.clipData!!.itemCount
-                    Array(count) { i -> data.clipData!!.getItemAt(i).uri }
+            val uris = mutableListOf<Uri>()
+            if (result.resultCode == RESULT_OK && data != null) {
+                data.clipData?.let { clip ->
+                    for (i in 0 until clip.itemCount) {
+                        uris.add(clip.getItemAt(i).uri)
+                    }
+                } ?: data.data?.let { uri ->
+                    uris.add(uri)
                 }
-                data?.data != null -> arrayOf(data.data!!)
-                else -> null
             }
-        } else null
-        filePathCallback?.onReceiveValue(results)
-        filePathCallback = null
-    }
-
-    private val folderPickerLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            contentResolver.takePersistableUriPermission(uri, flags)
-            getSharedPreferences("fn_prefs", MODE_PRIVATE)
-                .edit().putString("sync_folder_uri", uri.toString()).apply()
-            Toast.makeText(this, "Папката е свързана успешно!", Toast.LENGTH_SHORT).show()
-            webView.evaluateJavascript("if(window.onNativeFolderConnected) window.onNativeFolderConnected();", null)
+            filePathCallback?.onReceiveValue(if (uris.isNotEmpty()) uris.toTypedArray() else null)
+            filePathCallback = null
         }
-    }
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        requestStoragePermissions()
+        ensureBaseFolderExists()
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
@@ -91,7 +83,7 @@ class MainActivity : AppCompatActivity() {
                     type = "*/*"
                     putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                 }
-                filePickerLauncher.launch(Intent.createChooser(intent, "Изберете файлове (.txt, .doc, .docx)"))
+                filePickerLauncher.launch(Intent.createChooser(intent, "Select files"))
                 return true
             }
 
@@ -104,7 +96,7 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         Toast.makeText(
                             this@MainActivity,
-                            "JS грешка (ред ${consoleMessage.lineNumber()}): ${consoleMessage.message()}",
+                            "JS Error (line ${consoleMessage.lineNumber()}): ${consoleMessage.message()}",
                             Toast.LENGTH_LONG
                         ).show()
                     }
@@ -113,18 +105,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        webView.setDownloadListener { url, _, contentDisposition, mimeType, _ ->
-            try {
-                if (url.startsWith("data:")) {
-                    val base64Data = url.substringAfter(",")
-                    val bytes = Base64.decode(base64Data, Base64.DEFAULT)
-                    val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
-                    val outFile = File(cacheDir, fileName)
-                    outFile.writeBytes(bytes)
-                    shareOrSaveFile(outFile, mimeType ?: "text/plain")
-                }
-            } catch (e: Exception) {
-                Toast.makeText(this, "Грешка при експорт: ${e.message}", Toast.LENGTH_LONG).show()
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                ensureBaseFolderExists()
             }
         }
 
@@ -132,102 +116,193 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (webView.canGoBack()) {
-                    webView.goBack()
-                } else {
-                    webView.evaluateJavascript("if(window.handleAndroidBack && window.handleAndroidBack()) {} else { AndroidBridge.exitApp(); }", null)
-                }
+                webView.evaluateJavascript("if(typeof handleAndroidBack==='function'){handleAndroidBack();}else{false;}", null)
             }
         })
     }
 
-    private fun sanitizeFileName(name: String): String {
-        return name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+    override fun onResume() {
+        super.onResume()
+        ensureBaseFolderExists()
+        if (::webView.isInitialized) {
+            webView.evaluateJavascript("if(typeof syncFromDevice==='function'){syncFromDevice();}", null)
+        }
     }
 
-    private fun shareOrSaveFile(file: File, mimeType: String) {
-        val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = mimeType
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    private fun getRootNotesDir(): File {
+        val externalRoot = Environment.getExternalStorageDirectory()
+        return File(externalRoot, "FastNotepad")
+    }
+
+    private fun ensureBaseFolderExists() {
+        try {
+            val rootDir = getRootNotesDir()
+            if (!rootDir.exists()) rootDir.mkdirs()
+            val generalDir = File(rootDir, "General")
+            if (!generalDir.exists()) generalDir.mkdirs()
+            val trashDir = File(rootDir, ".Trash")
+            if (!trashDir.exists()) trashDir.mkdirs()
+        } catch (_: Exception) {
         }
-        startActivity(Intent.createChooser(intent, "Запази или сподели файла"))
+    }
+
+    private fun requestStoragePermissions() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (!Environment.isExternalStorageManager()) {
+                try {
+                    val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                    startActivity(intent)
+                } catch (_: Exception) {
+                    try {
+                        startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        } else {
+            val perms = arrayOf(
+                Manifest.permission.READ_EXTERNAL_STORAGE,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            )
+            val missing = perms.filter {
+                ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+            }
+            if (missing.isNotEmpty()) {
+                requestPermissions(missing.toTypedArray(), 102)
+            }
+        }
+    }
+
+    private fun sanitizeName(name: String, fallback: String): String {
+        val cleaned = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
+        return if (cleaned.isEmpty()) fallback else cleaned
     }
 
     inner class AndroidBridge {
+
         @JavascriptInterface
-        fun exitApp() {
-            runOnUiThread { finish() }
+        fun getStoragePath(): String {
+            ensureBaseFolderExists()
+            return getRootNotesDir().absolutePath
         }
 
         @JavascriptInterface
-        fun saveTextFile(fileName: String, content: String, mimeType: String) {
-            runOnUiThread {
-                try {
-                    val safeName = sanitizeFileName(fileName)
-                    val outFile = File(cacheDir, safeName)
-                    outFile.writeText(content, Charsets.UTF_8)
-                    shareOrSaveFile(outFile, mimeType)
-                } catch (e: Exception) {
-                    Toast.makeText(this@MainActivity, "Грешка: ${e.message}", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-
-        @JavascriptInterface
-        fun pickSyncFolder() {
-            runOnUiThread {
-                folderPickerLauncher.launch(null)
-            }
-        }
-
-        @JavascriptInterface
-        fun syncNoteToFolder(folderName: String, fileName: String, content: String): Boolean {
-            val uriStr = getSharedPreferences("fn_prefs", MODE_PRIVATE).getString("sync_folder_uri", null) ?: return false
+        fun createFolder(folderName: String): Boolean {
             return try {
-                val rootDoc = DocumentFile.fromTreeUri(this@MainActivity, Uri.parse(uriStr)) ?: return false
-                val targetDir = if (folderName.isNotBlank() && folderName != "Моите бележки") {
-                    rootDoc.findFile(folderName) ?: rootDoc.createDirectory(folderName) ?: rootDoc
-                } else rootDoc
-
-                val safeFile = sanitizeFileName(fileName) + ".txt"
-                val existing = targetDir.findFile(safeFile)
-                val docFile = existing ?: targetDir.createFile("text/plain", safeFile) ?: return false
-                contentResolver.openOutputStream(docFile.uri, "wt")?.use { out ->
-                    out.write(content.toByteArray(Charsets.UTF_8))
-                }
+                ensureBaseFolderExists()
+                val safeFolder = sanitizeName(folderName, "General")
+                val dir = File(getRootNotesDir(), safeFolder)
+                if (!dir.exists()) dir.mkdirs()
                 true
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 false
             }
         }
 
         @JavascriptInterface
-        fun readNotesFromFolder(): String {
-            val uriStr = getSharedPreferences("fn_prefs", MODE_PRIVATE).getString("sync_folder_uri", null) ?: return "[]"
-            val arr = JSONArray()
+        fun saveNoteFile(folderName: String, title: String, content: String, oldFolder: String, oldTitle: String, deleted: Boolean): Boolean {
+            return try {
+                ensureBaseFolderExists()
+                val root = getRootNotesDir()
+                val safeTitle = sanitizeName(title, "Untitled")
+                val safeOldTitle = sanitizeName(oldTitle, "")
+
+                if (safeOldTitle.isNotEmpty() && (safeOldTitle != safeTitle || oldFolder != folderName)) {
+                    val prevDir = if (oldFolder == ".Trash") File(root, ".Trash") else File(root, sanitizeName(oldFolder, "General"))
+                    val prevFile = File(prevDir, "$safeOldTitle.txt")
+                    if (prevFile.exists()) prevFile.delete()
+                }
+
+                val targetDir = if (deleted) {
+                    File(root, ".Trash")
+                } else {
+                    File(root, sanitizeName(folderName, "General"))
+                }
+                if (!targetDir.exists()) targetDir.mkdirs()
+
+                val targetFile = File(targetDir, "$safeTitle.txt")
+                targetFile.writeText(content, Charsets.UTF_8)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun deleteNoteFileForever(folderName: String, title: String, deleted: Boolean): Boolean {
+            return try {
+                val root = getRootNotesDir()
+                val safeTitle = sanitizeName(title, "Untitled")
+                val dir = if (deleted) File(root, ".Trash") else File(root, sanitizeName(folderName, "General"))
+                val file = File(dir, "$safeTitle.txt")
+                if (file.exists()) file.delete()
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun readAllFromDevice(): String {
+            val result = JSONObject()
+            val foldersArr = JSONArray()
+            val notesArr = JSONArray()
+
             try {
-                val rootDoc = DocumentFile.fromTreeUri(this@MainActivity, Uri.parse(uriStr)) ?: return "[]"
-                fun scanDir(dir: DocumentFile, folderLabel: String) {
-                    for (file in dir.listFiles()) {
-                        if (file.isDirectory && file.name != null) {
-                            scanDir(file, file.name!!)
-                        } else if (file.isFile && (file.name?.endsWith(".txt", true) == true)) {
-                            val text = contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-                            val obj = JSONObject()
-                            obj.put("title", file.name!!.removeSuffix(".txt"))
-                            obj.put("content", text)
-                            obj.put("folder", folderLabel)
-                            obj.put("updatedAt", file.lastModified())
-                            arr.put(obj)
-                        }
+                ensureBaseFolderExists()
+                val root = getRootNotesDir()
+                val subDirs = root.listFiles()?.filter { it.isDirectory } ?: emptyList()
+
+                for (dir in subDirs) {
+                    val isTrash = dir.name == ".Trash"
+                    if (!isTrash) {
+                        foldersArr.put(dir.name)
+                    }
+                    val txtFiles = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".txt", ignoreCase = true) } ?: emptyList()
+                    for (file in txtFiles) {
+                        val noteObj = JSONObject()
+                        noteObj.put("title", file.nameWithoutExtension)
+                        noteObj.put("content", file.readText(Charsets.UTF_8))
+                        noteObj.put("folder", if (isTrash) "General" else dir.name)
+                        noteObj.put("deleted", isTrash)
+                        noteObj.put("updatedAt", file.lastModified())
+                        notesArr.put(noteObj)
                     }
                 }
-                scanDir(rootDoc, "Моите бележки")
-            } catch (_: Exception) {}
-            return arr.toString()
+
+                // Also read any .txt placed directly inside /FastNotepad/ root
+                val rootTxtFiles = root.listFiles()?.filter { it.isFile && it.name.endsWith(".txt", ignoreCase = true) } ?: emptyList()
+                for (file in rootTxtFiles) {
+                    val noteObj = JSONObject()
+                    noteObj.put("title", file.nameWithoutExtension)
+                    noteObj.put("content", file.readText(Charsets.UTF_8))
+                    noteObj.put("folder", "General")
+                    noteObj.put("deleted", false)
+                    noteObj.put("updatedAt", file.lastModified())
+                    notesArr.put(noteObj)
+                }
+            } catch (_: Exception) {
+            }
+
+            result.put("folders", foldersArr)
+            result.put("notes", notesArr)
+            return result.toString()
+        }
+
+        @JavascriptInterface
+        fun showToast(msg: String) {
+            runOnUiThread {
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        @JavascriptInterface
+        fun exitApp() {
+            runOnUiThread {
+                finish()
+            }
         }
     }
 }
-
