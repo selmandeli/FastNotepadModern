@@ -569,6 +569,30 @@
     let pressTimer = null;
     let longPressTriggered = false;
 
+    function getFirstBodyLine(content) {
+      const lines = String(content || "").split(/\r?\n/);
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (trimmed) return trimmed;
+      }
+      return "";
+    }
+
+    function getDisplayTitle(note) {
+      const explicitTitle = String(note.title || "").trim();
+      if (explicitTitle) return explicitTitle;
+      if (note.encrypted) return "Encrypted Note";
+      const firstLine = getFirstBodyLine(note.content);
+      return firstLine || "Untitled";
+    }
+
+    function getFileBaseName(note) {
+      const explicitTitle = String(note.title || "").trim();
+      if (explicitTitle) return explicitTitle;
+      const firstLine = getFirstBodyLine(note.content);
+      return firstLine ? firstLine.slice(0, 50) : ("Note_" + String(note.id || Date.now()).replace(/\D/g, "").slice(-6));
+    }
+
     function loadState() {
       try {
         const s = localStorage.getItem(SETTINGS_KEY);
@@ -605,7 +629,7 @@
               if (!folders.includes(fn)) folders.push(fn);
             });
           }
-          if (Array.isArray(data.notes)) {
+          if (Array.isArray(data.notes) && data.notes.length > 0) {
             const encryptedMap = {};
             notes.forEach(oldN => {
               if (oldN.encrypted) {
@@ -613,21 +637,19 @@
               }
             });
 
-            if (data.notes.length > 0) {
-              notes = data.notes.map((item, idx) => {
-                const key = (item.folder || "General") + "::" + (item.title || "");
-                return {
-                  id: "n_" + idx + "_" + (item.updatedAt || Date.now()),
-                  title: item.title || "Untitled",
-                  content: item.content || "",
-                  folder: item.folder || "General",
-                  deleted: !!item.deleted,
-                  encrypted: !!encryptedMap[key] || String(item.content || "").startsWith("ENC::"),
-                  createdAt: item.updatedAt || Date.now(),
-                  updatedAt: item.updatedAt || Date.now()
-                };
-              });
-            }
+            notes = data.notes.map((item, idx) => {
+              const key = (item.folder || "General") + "::" + (item.title || "");
+              return {
+                id: "n_" + idx + "_" + (item.updatedAt || Date.now()),
+                title: item.title || "",
+                content: item.content || "",
+                folder: item.folder || "General",
+                deleted: !!item.deleted,
+                encrypted: !!encryptedMap[key] || String(item.content || "").startsWith("ENC::"),
+                createdAt: item.updatedAt || Date.now(),
+                updatedAt: item.updatedAt || Date.now()
+              };
+            });
           }
           saveLocalState();
         } catch (e) {}
@@ -820,13 +842,13 @@
 
       if (query) {
         list = list.filter(n =>
-          (n.title || "").toLowerCase().includes(query) ||
+          getDisplayTitle(n).toLowerCase().includes(query) ||
           (!n.encrypted && (n.content || "").toLowerCase().includes(query))
         );
       }
 
       if (sortMode === "name") {
-        list.sort((a, b) => (a.title || "Untitled").localeCompare(b.title || "Untitled"));
+        list.sort((a, b) => getDisplayTitle(a).localeCompare(getDisplayTitle(b)));
       } else {
         list.sort((a, b) => (b.createdAt || b.updatedAt || 0) - (a.createdAt || a.updatedAt || 0));
       }
@@ -849,6 +871,7 @@
         const isSel = selectedIds.has(n.id);
         const dateStr = new Date(n.createdAt || n.updatedAt || Date.now()).toLocaleDateString();
         const lockIcon = n.encrypted ? "🔒 " : "";
+        const displayTitle = getDisplayTitle(n);
         const previewText = n.encrypted ? "•••••••• (Encrypted note)" : (n.content || "");
         const trashButtons = currentViewFilter.type === "trash"
           ? `<div style="margin-top:8px; display:flex; gap:8px;">
@@ -867,7 +890,7 @@
                onmouseleave="cancelPress()"
                onclick="handleCardClick('${n.id}')">
             <div class="note-header">
-              <div class="note-title">${isSel ? "☑️ " : ""}${lockIcon}${escapeHtml(n.title || "Untitled")}</div>
+              <div class="note-title">${isSel ? "☑️ " : ""}${lockIcon}${escapeHtml(displayTitle)}</div>
             </div>
             <div class="note-meta">📁 ${escapeHtml(n.folder || "General")} • 📅 ${escapeHtml(dateStr)}</div>
             <div class="note-preview">${escapeHtml(previewText)}</div>
@@ -909,7 +932,7 @@
     function openContextMenu(id) {
       contextTargetId = id;
       const note = notes.find(n => n.id === id);
-      document.getElementById("contextModalTitle").textContent = note ? (note.title || "Untitled") : "Note Options";
+      document.getElementById("contextModalTitle").textContent = note ? getDisplayTitle(note) : "Note Options";
       document.getElementById("contextModal").classList.add("open");
       document.getElementById("backdrop").classList.add("open");
     }
@@ -925,10 +948,10 @@
       closeAllOverlays();
       const orig = notes.find(n => n.id === id);
       if (!orig) return;
-      const copyTitle = (orig.title || "Untitled") + " (Copy)";
+      const baseTitle = getDisplayTitle(orig);
       const cloned = {
         id: "n_" + Date.now(),
-        title: copyTitle,
+        title: baseTitle + " (Copy)",
         content: orig.content,
         folder: orig.folder || "General",
         deleted: false,
@@ -949,10 +972,11 @@
       const note = notes.find(n => n.id === id);
       if (!note) return;
       const oldFolder = note.folder || "General";
+      const oldFileBase = getFileBaseName(note);
       note.deleted = true;
       note.updatedAt = Date.now();
       saveLocalState();
-      syncNoteToFile(note, oldFolder, note.title);
+      syncNoteToFile(note, oldFolder, oldFileBase);
       renderNotes();
       toast("Moved to Trash");
     }
@@ -1038,10 +1062,11 @@
         const note = notes.find(n => n.id === id);
         if (note) {
           const oldFolder = note.folder || "General";
+          const oldFileBase = getFileBaseName(note);
           note.folder = targetFolder;
           note.deleted = false;
           note.updatedAt = Date.now();
-          syncNoteToFile(note, oldFolder, note.title);
+          syncNoteToFile(note, oldFolder, oldFileBase);
         }
       });
       saveLocalState();
@@ -1053,15 +1078,16 @@
       selectedIds.forEach(id => {
         const note = notes.find(n => n.id === id);
         if (note) {
+          const fileBase = getFileBaseName(note);
           if (note.deleted) {
             if (window.AndroidBridge && typeof window.AndroidBridge.deleteNoteFileForever === "function") {
-              window.AndroidBridge.deleteNoteFileForever(note.folder || "General", note.title || "Untitled", true);
+              window.AndroidBridge.deleteNoteFileForever(note.folder || "General", fileBase, true);
             }
           } else {
             const oldFolder = note.folder || "General";
             note.deleted = true;
             note.updatedAt = Date.now();
-            syncNoteToFile(note, oldFolder, note.title);
+            syncNoteToFile(note, oldFolder, fileBase);
           }
         }
       });
@@ -1074,10 +1100,9 @@
     function createNewNote() {
       const id = "n_" + Date.now();
       const folder = currentViewFilter.type === "folder" ? currentViewFilter.folder : (folders[0] || "General");
-      const title = "Note " + (notes.length + 1);
       const newNote = {
         id,
-        title,
+        title: "",
         content: "",
         folder,
         deleted: false,
@@ -1087,7 +1112,6 @@
       };
       notes.unshift(newNote);
       saveLocalState();
-      syncNoteToFile(newNote, "", "");
       openNote(id);
     }
 
@@ -1108,7 +1132,7 @@
       }
 
       currentNoteId = id;
-      prevSavedTitle = note.title || "Untitled";
+      prevSavedTitle = getFileBaseName(note);
       prevSavedFolder = note.folder || "General";
 
       document.getElementById("noteTitle").value = note.title || "";
@@ -1146,7 +1170,7 @@
       const note = notes.find(n => n.id === currentNoteId);
       if (!note) return;
 
-      const rawTitle = document.getElementById("noteTitle").value.trim() || "Untitled";
+      const rawTitle = document.getElementById("noteTitle").value.trim();
       const rawBody = document.getElementById("noteBody").value;
 
       note.title = rawTitle;
@@ -1156,16 +1180,19 @@
       note.updatedAt = Date.now();
 
       saveLocalState();
-      syncNoteToFile(note, prevSavedFolder, prevSavedTitle);
-      prevSavedTitle = note.title;
-      prevSavedFolder = note.folder || "General";
+
+      if (rawTitle || rawBody.trim()) {
+        syncNoteToFile(note, prevSavedFolder, prevSavedTitle);
+        prevSavedTitle = getFileBaseName(note);
+        prevSavedFolder = note.folder || "General";
+      }
     }
 
     function syncNoteToFile(note, oldFolder, oldTitle) {
       if (window.AndroidBridge && typeof window.AndroidBridge.saveNoteFile === "function") {
         window.AndroidBridge.saveNoteFile(
           note.folder || "General",
-          note.title || "Untitled",
+          getFileBaseName(note),
           note.content || "",
           oldFolder || "",
           oldTitle || "",
@@ -1176,6 +1203,13 @@
 
     function closeEditor() {
       autoSaveNote();
+      if (currentNoteId) {
+        const note = notes.find(n => n.id === currentNoteId);
+        if (note && !String(note.title || "").trim() && !String(note.content || "").trim()) {
+          notes = notes.filter(n => n.id !== currentNoteId);
+          saveLocalState();
+        }
+      }
       currentNoteId = null;
       showView("listView");
       renderNotes();
@@ -1186,10 +1220,11 @@
       const note = notes.find(n => n.id === currentNoteId);
       if (note) {
         const oldFolder = note.folder || "General";
+        const fileBase = getFileBaseName(note);
         note.deleted = true;
         note.updatedAt = Date.now();
         saveLocalState();
-        syncNoteToFile(note, oldFolder, note.title);
+        syncNoteToFile(note, oldFolder, fileBase);
       }
       currentNoteId = null;
       showView("listView");
@@ -1203,7 +1238,7 @@
       note.deleted = false;
       note.updatedAt = Date.now();
       saveLocalState();
-      syncNoteToFile(note, ".Trash", note.title);
+      syncNoteToFile(note, ".Trash", getFileBaseName(note));
       renderNotes();
       toast("Restored");
     }
@@ -1211,7 +1246,7 @@
     function deleteForever(id) {
       const note = notes.find(n => n.id === id);
       if (note && window.AndroidBridge && typeof window.AndroidBridge.deleteNoteFileForever === "function") {
-        window.AndroidBridge.deleteNoteFileForever(note.folder || "General", note.title || "Untitled", true);
+        window.AndroidBridge.deleteNoteFileForever(note.folder || "General", getFileBaseName(note), true);
       }
       notes = notes.filter(n => n.id !== id);
       saveLocalState();
