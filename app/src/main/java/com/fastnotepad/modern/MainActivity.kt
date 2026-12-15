@@ -1,6 +1,9 @@
 package com.fastnotepad.modern
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -124,14 +127,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun getRootNotesDir(): File {
         val docsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
-        val fastNotepadInDocs = File(docsDir, "LiteNotePad")
-        if (fastNotepadInDocs.exists() || fastNotepadInDocs.mkdirs()) {
-            return fastNotepadInDocs
+        val inDocs = File(docsDir, "LiteNotePad")
+        if (inDocs.exists() || inDocs.mkdirs()) {
+            return inDocs
         }
         val externalRoot = Environment.getExternalStorageDirectory()
-        val fastNotepadRoot = File(externalRoot, "LiteNotePad")
-        if (fastNotepadRoot.exists() || fastNotepadRoot.mkdirs()) {
-            return fastNotepadRoot
+        val inRoot = File(externalRoot, "LiteNotePad")
+        if (inRoot.exists() || inRoot.mkdirs()) {
+            return inRoot
         }
         return File(getExternalFilesDir(null) ?: filesDir, "LiteNotePad")
     }
@@ -140,8 +143,6 @@ class MainActivity : AppCompatActivity() {
         try {
             val rootDir = getRootNotesDir()
             if (!rootDir.exists()) rootDir.mkdirs()
-            val generalDir = File(rootDir, "General")
-            if (!generalDir.exists()) generalDir.mkdirs()
             val trashDir = File(rootDir, ".Trash")
             if (!trashDir.exists()) trashDir.mkdirs()
         } catch (_: Exception) {
@@ -191,41 +192,47 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun createFolder(folderName: String): Boolean {
+        fun getClipboardText(): String {
             return try {
-                ensureBaseFolderExists()
-                val safeFolder = sanitizeName(folderName, "General")
-                val dir = File(getRootNotesDir(), safeFolder)
-                if (!dir.exists()) dir.mkdirs()
-                true
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val clip: ClipData? = cm.primaryClip
+                if (clip != null && clip.itemCount > 0) {
+                    clip.getItemAt(0)?.coerceToText(this@MainActivity)?.toString() ?: ""
+                } else {
+                    ""
+                }
             } catch (_: Exception) {
-                false
+                ""
             }
         }
 
         @JavascriptInterface
-        fun saveNoteFile(folderName: String, title: String, content: String, oldFolder: String, oldTitle: String, deleted: Boolean): Boolean {
+        fun saveNoteFile(title: String, content: String, oldTitle: String, deleted: Boolean): Boolean {
             return try {
                 ensureBaseFolderExists()
                 val root = getRootNotesDir()
                 val safeTitle = sanitizeName(title, "Untitled")
                 val safeOldTitle = sanitizeName(oldTitle, "")
 
-                if (safeOldTitle.isNotEmpty() && (safeOldTitle != safeTitle || oldFolder != folderName)) {
-                    val prevDir = if (oldFolder == ".Trash") File(root, ".Trash") else File(root, sanitizeName(oldFolder, "General"))
-                    val prevFile = File(prevDir, "$safeOldTitle.txt")
-                    if (prevFile.exists()) prevFile.delete()
+                if (safeOldTitle.isNotEmpty() && safeOldTitle != safeTitle) {
+                    val oldActive = File(root, "$safeOldTitle.txt")
+                    if (oldActive.exists()) oldActive.delete()
+                    val oldTrash = File(File(root, ".Trash"), "$safeOldTitle.txt")
+                    if (oldTrash.exists()) oldTrash.delete()
                 }
 
-                val targetDir = if (deleted) {
-                    File(root, ".Trash")
+                val activeFile = File(root, "$safeTitle.txt")
+                val trashDir = File(root, ".Trash")
+                if (!trashDir.exists()) trashDir.mkdirs()
+                val trashFile = File(trashDir, "$safeTitle.txt")
+
+                if (deleted) {
+                    if (activeFile.exists()) activeFile.delete()
+                    trashFile.writeText(content, Charsets.UTF_8)
                 } else {
-                    File(root, sanitizeName(folderName, "General"))
+                    if (trashFile.exists()) trashFile.delete()
+                    activeFile.writeText(content, Charsets.UTF_8)
                 }
-                if (!targetDir.exists()) targetDir.mkdirs()
-
-                val targetFile = File(targetDir, "$safeTitle.txt")
-                targetFile.writeText(content, Charsets.UTF_8)
                 true
             } catch (_: Exception) {
                 false
@@ -233,12 +240,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun deleteNoteFileForever(folderName: String, title: String, deleted: Boolean): Boolean {
+        fun deleteNoteFileForever(title: String, deleted: Boolean): Boolean {
             return try {
                 val root = getRootNotesDir()
                 val safeTitle = sanitizeName(title, "Untitled")
-                val targetLower = safeTitle.trim().lowercase()
-                deleteMatchingTxtFiles(root, targetLower)
+                deleteMatchingTxtFiles(root, safeTitle.trim().lowercase())
                 true
             } catch (_: Exception) {
                 false
@@ -248,45 +254,38 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun readAllFromDevice(): String {
             val result = JSONObject()
-            val foldersArr = JSONArray()
             val notesArr = JSONArray()
 
             try {
                 ensureBaseFolderExists()
                 val root = getRootNotesDir()
-                val subDirs = root.listFiles()?.filter { it.isDirectory } ?: emptyList()
-
-                for (dir in subDirs) {
-                    val isTrash = dir.name == ".Trash"
-                    if (!isTrash) {
-                        foldersArr.put(dir.name)
-                    }
-                    val txtFiles = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".txt", ignoreCase = true) } ?: emptyList()
-                    for (file in txtFiles) {
-                        val noteObj = JSONObject()
-                        noteObj.put("title", file.nameWithoutExtension)
-                        noteObj.put("content", file.readText(Charsets.UTF_8))
-                        noteObj.put("folder", if (isTrash) "General" else dir.name)
-                        noteObj.put("deleted", isTrash)
-                        noteObj.put("updatedAt", file.lastModified())
-                        notesArr.put(noteObj)
-                    }
-                }
 
                 val rootTxtFiles = root.listFiles()?.filter { it.isFile && it.name.endsWith(".txt", ignoreCase = true) } ?: emptyList()
                 for (file in rootTxtFiles) {
                     val noteObj = JSONObject()
                     noteObj.put("title", file.nameWithoutExtension)
                     noteObj.put("content", file.readText(Charsets.UTF_8))
-                    noteObj.put("folder", "General")
                     noteObj.put("deleted", false)
                     noteObj.put("updatedAt", file.lastModified())
                     notesArr.put(noteObj)
                 }
+
+                val subDirs = root.listFiles()?.filter { it.isDirectory } ?: emptyList()
+                for (dir in subDirs) {
+                    val isTrash = dir.name == ".Trash"
+                    val txtFiles = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".txt", ignoreCase = true) } ?: emptyList()
+                    for (file in txtFiles) {
+                        val noteObj = JSONObject()
+                        noteObj.put("title", file.nameWithoutExtension)
+                        noteObj.put("content", file.readText(Charsets.UTF_8))
+                        noteObj.put("deleted", isTrash)
+                        noteObj.put("updatedAt", file.lastModified())
+                        notesArr.put(noteObj)
+                    }
+                }
             } catch (_: Exception) {
             }
 
-            result.put("folders", foldersArr)
             result.put("notes", notesArr)
             return result.toString()
         }
