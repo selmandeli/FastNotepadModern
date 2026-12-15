@@ -306,15 +306,6 @@
       background: var(--surface-alt);
     }
 
-    .drawer-section-title {
-      font-size: 12px;
-      text-transform: uppercase;
-      color: var(--text-muted);
-      margin-top: 14px;
-      margin-bottom: 6px;
-      letter-spacing: 0.5px;
-    }
-
     .right-dropdown {
       display: none;
       position: fixed;
@@ -411,16 +402,12 @@
     <button class="menu-btn" onclick="openTrashView(); closeAllOverlays();">🗑️ Trash</button>
     <button class="menu-btn" onclick="openSettingsView(); closeAllOverlays();">⚙️ Settings</button>
     <button class="menu-btn" onclick="openAboutView(); closeAllOverlays();">ℹ️ About</button>
-
-    <div class="drawer-section-title">📂 Folders</div>
-    <div id="drawerFoldersList"></div>
   </aside>
 
   <!-- RIGHT THREE-DOTS DROPDOWN MENU -->
   <div class="right-dropdown" id="rightDropdown">
     <button class="menu-btn" onclick="setSort('name'); closeAllOverlays();">🔤 Sort by Name</button>
     <button class="menu-btn" onclick="setSort('date'); closeAllOverlays();">📅 Sort by Date Created</button>
-    <button class="menu-btn" onclick="promptNewFolder(); closeAllOverlays();">📁 New Folder</button>
   </div>
 
   <!-- LONG-CLICK CONTEXT MODAL -->
@@ -429,16 +416,8 @@
     <button class="menu-btn" onclick="ctxOpen()">📖 Open</button>
     <button class="menu-btn" onclick="ctxClone()">📋 Clone</button>
     <button class="menu-btn" onclick="ctxDelete()">🗑️ Delete</button>
-    <button class="menu-btn" onclick="ctxMove()">📂 Move</button>
     <button class="menu-btn" onclick="ctxSelect()">☑️ Select</button>
     <button class="menu-btn" onclick="ctxSelectAll()">✅ Select All</button>
-  </div>
-
-  <!-- MOVE TO FOLDER MODAL -->
-  <div class="modal-box" id="moveModal">
-    <div class="modal-title">📂 Move to Folder</div>
-    <div id="moveFoldersList"></div>
-    <button class="menu-btn" onclick="closeAllOverlays()">✖️ Cancel</button>
   </div>
 
   <!-- MAIN LIST VIEW -->
@@ -447,7 +426,6 @@
       <span id="selectedCountLabel">1 selected</span>
       <div class="selection-actions">
         <button class="sel-btn" onclick="selectAllVisible()">✅ All</button>
-        <button class="sel-btn" onclick="openMoveModalForSelected()">📂 Move</button>
         <button class="sel-btn" onclick="deleteSelectedNotes()">🗑️ Delete</button>
         <button class="sel-btn" onclick="exitSelectionMode()">✖️</button>
       </div>
@@ -455,12 +433,12 @@
 
     <div class="appbar" id="mainAppbar">
       <div class="appbar-left">
-        <button class="icon-btn" onclick="openDrawer()">☰</button>
-        <div class="appbar-title" id="currentFolderTitle">All Notes</div>
+        <button class="icon-btn" id="mainLeftBtn" onclick="handleMainLeftBtn()">☰</button>
+        <div class="appbar-title" id="currentFolderTitle">LiteNotePad</div>
       </div>
       <div class="appbar-right">
         <button class="icon-btn" onclick="toggleSearch()">🔍</button>
-        <button class="icon-btn" onclick="toggleRightDropdown()">⋮</button>
+        <button class="icon-btn" id="mainMoreBtn" onclick="toggleRightDropdown()">⋮</button>
       </div>
     </div>
 
@@ -549,7 +527,7 @@
     <div class="content">
       <div class="setting-card">
         <h3>⚡ LiteNotePad</h3>
-        <p>Lightweight notepad synced with your device folder for quick access inside the app and via File Explorer.</p>
+        <p>Lightweight single-folder notepad synced with your device storage for quick access inside the app and via File Explorer.</p>
         <p id="storagePathInfo"></p>
         <p id="aboutStatsInfo"></p>
       </div>
@@ -557,13 +535,11 @@
   </div>
 
   <script>
-    const NOTES_KEY = "lnp_notes_v1";
-    const FOLDERS_KEY = "lnp_folders_v1";
-    const SETTINGS_KEY = "lnp_settings_v1";
-    const DELETED_KEYS_KEY = "lnp_deleted_keys_v1";
+    const NOTES_KEY = "lnp_notes_v2";
+    const SETTINGS_KEY = "lnp_settings_v2";
+    const DELETED_KEYS_KEY = "lnp_deleted_keys_v2";
 
     let notes = [];
-    let folders = ["General"];
     let deletedKeys = new Set();
     let appSettings = {
       theme: "dark",
@@ -574,9 +550,8 @@
 
     let currentNoteId = null;
     let prevSavedTitle = "";
-    let prevSavedFolder = "General";
 
-    let currentViewFilter = { type: "all", folder: "General" };
+    let currentViewMode = "all";
     let sortMode = "date";
 
     let selectionMode = false;
@@ -585,32 +560,26 @@
     let pressTimer = null;
     let longPressTriggered = false;
 
-    function makeTombstoneKey(folder, title) {
-      return (folder || "General").trim().toLowerCase() + "::" + (title || "").trim().toLowerCase();
+    let bodyLongPressTimer = null;
+    let bodyLongPressTriggered = false;
+
+    function normalizeTitleKey(title) {
+      return (title || "").trim().toLowerCase();
     }
 
-    function markTombstone(folder, title) {
-      const cleanTitle = (title || "").trim().toLowerCase();
-      if (!cleanTitle) return;
-      deletedKeys.add(makeTombstoneKey(folder, cleanTitle));
-      deletedKeys.add(makeTombstoneKey("General", cleanTitle));
-      deletedKeys.add("*::" + cleanTitle);
+    function markTombstone(title) {
+      const k = normalizeTitleKey(title);
+      if (k) deletedKeys.add(k);
     }
 
-    function clearTombstone(folder, title) {
-      const cleanTitle = (title || "").trim().toLowerCase();
-      if (!cleanTitle) return;
-      deletedKeys.delete(makeTombstoneKey(folder, cleanTitle));
-      deletedKeys.delete(makeTombstoneKey("General", cleanTitle));
-      deletedKeys.delete("*::" + cleanTitle);
+    function clearTombstone(title) {
+      const k = normalizeTitleKey(title);
+      if (k) deletedKeys.delete(k);
     }
 
-    function isTombstoned(folder, title) {
-      const cleanTitle = (title || "").trim().toLowerCase();
-      if (!cleanTitle) return false;
-      return deletedKeys.has(makeTombstoneKey(folder, cleanTitle)) ||
-             deletedKeys.has(makeTombstoneKey("General", cleanTitle)) ||
-             deletedKeys.has("*::" + cleanTitle);
+    function isTombstoned(title) {
+      const k = normalizeTitleKey(title);
+      return k ? deletedKeys.has(k) : false;
     }
 
     function getFirstBodyLine(content) {
@@ -644,11 +613,6 @@
       } catch (e) {}
 
       try {
-        const f = localStorage.getItem(FOLDERS_KEY);
-        if (f) folders = JSON.parse(f);
-      } catch (e) {}
-
-      try {
         const d = localStorage.getItem(DELETED_KEYS_KEY);
         if (d) {
           const arr = JSON.parse(d);
@@ -661,14 +625,14 @@
         if (n) notes = JSON.parse(n);
       } catch (e) {}
 
-      notes = notes.filter(n => !(!n.deleted && isTombstoned(n.folder, getFileBaseName(n))));
+      notes = notes.filter(n => !isTombstoned(getFileBaseName(n)));
       applySettingsToUI();
+      setupEditorLongPressPaste();
       syncFromDevice();
     }
 
     function saveLocalState() {
       localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
-      localStorage.setItem(FOLDERS_KEY, JSON.stringify(folders));
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(appSettings));
       localStorage.setItem(DELETED_KEYS_KEY, JSON.stringify(Array.from(deletedKeys)));
     }
@@ -678,53 +642,39 @@
         try {
           const raw = window.AndroidBridge.readAllFromDevice();
           const data = JSON.parse(raw || "{}");
-          if (Array.isArray(data.folders) && data.folders.length > 0) {
-            data.folders.forEach(fn => {
-              if (!folders.includes(fn)) folders.push(fn);
-            });
-          }
           if (Array.isArray(data.notes)) {
             const encryptedMap = {};
             notes.forEach(oldN => {
               if (oldN.encrypted) {
-                encryptedMap[(oldN.folder || "General") + "::" + (oldN.title || "")] = true;
+                encryptedMap[normalizeTitleKey(oldN.title)] = true;
               }
             });
 
             const importedNotes = [];
             data.notes.forEach((item, idx) => {
-              const folderName = item.folder || "General";
               const titleName = item.title || "";
               const isDeleted = !!item.deleted;
 
-              if (!isDeleted && isTombstoned(folderName, titleName)) {
+              if (isTombstoned(titleName)) {
                 if (window.AndroidBridge && typeof window.AndroidBridge.deleteNoteFileForever === "function") {
-                  window.AndroidBridge.deleteNoteFileForever(folderName, titleName, false);
+                  window.AndroidBridge.deleteNoteFileForever(titleName, isDeleted);
                 }
                 return;
               }
 
-              if (isDeleted && isTombstoned(folderName, titleName)) {
-                if (window.AndroidBridge && typeof window.AndroidBridge.deleteNoteFileForever === "function") {
-                  window.AndroidBridge.deleteNoteFileForever(folderName, titleName, true);
-                }
-                return;
-              }
-
-              const key = folderName + "::" + titleName;
+              const tKey = normalizeTitleKey(titleName);
               importedNotes.push({
                 id: "n_" + idx + "_" + (item.updatedAt || Date.now()),
                 title: titleName,
                 content: item.content || "",
-                folder: folderName,
                 deleted: isDeleted,
-                encrypted: !!encryptedMap[key] || String(item.content || "").startsWith("ENC::"),
+                encrypted: !!encryptedMap[tKey] || String(item.content || "").startsWith("ENC::"),
                 createdAt: item.updatedAt || Date.now(),
                 updatedAt: item.updatedAt || Date.now()
               });
             });
 
-            notes = importedNotes.filter(n => !isTombstoned(n.folder, getFileBaseName(n)));
+            notes = importedNotes.filter(n => !isTombstoned(getFileBaseName(n)));
           }
           saveLocalState();
         } catch (e) {}
@@ -798,20 +748,23 @@
       return simpleCipher(raw, pass);
     }
 
-    function updateStatsAndFolders() {
+    function updateStats() {
       const activeCount = notes.filter(n => !n.deleted).length;
       const trashCount = notes.filter(n => n.deleted).length;
       document.getElementById("drawerStats").textContent =
         `📊 Total notes: ${activeCount} (🗑️ Trash: ${trashCount})`;
+    }
 
-      const listEl = document.getElementById("drawerFoldersList");
-      listEl.innerHTML = folders.map(f =>
-        `<button class="menu-btn" onclick="openFolder('${escapeAttr(f)}'); closeAllOverlays();">📁 ${escapeHtml(f)}</button>`
-      ).join("");
+    function handleMainLeftBtn() {
+      if (currentViewMode === "trash") {
+        openAllNotes();
+      } else {
+        openDrawer();
+      }
     }
 
     function openDrawer() {
-      updateStatsAndFolders();
+      updateStats();
       document.getElementById("leftDrawer").classList.add("open");
       document.getElementById("backdrop").classList.add("open");
     }
@@ -830,7 +783,6 @@
       document.getElementById("leftDrawer").classList.remove("open");
       document.getElementById("rightDropdown").classList.remove("open");
       document.getElementById("contextModal").classList.remove("open");
-      document.getElementById("moveModal").classList.remove("open");
       document.getElementById("backdrop").classList.remove("open");
     }
 
@@ -843,27 +795,22 @@
 
     function openAllNotes() {
       exitSelectionMode();
-      currentViewFilter = { type: "all", folder: "General" };
-      document.getElementById("currentFolderTitle").textContent = "All Notes";
+      currentViewMode = "all";
+      document.getElementById("mainLeftBtn").textContent = "☰";
+      document.getElementById("currentFolderTitle").textContent = "LiteNotePad";
       document.getElementById("fabAddNote").style.display = "block";
-      showView("listView");
-      renderNotes();
-    }
-
-    function openFolder(folderName) {
-      exitSelectionMode();
-      currentViewFilter = { type: "folder", folder: folderName };
-      document.getElementById("currentFolderTitle").textContent = folderName;
-      document.getElementById("fabAddNote").style.display = "block";
+      document.getElementById("mainMoreBtn").style.display = "inline-block";
       showView("listView");
       renderNotes();
     }
 
     function openTrashView() {
       exitSelectionMode();
-      currentViewFilter = { type: "trash", folder: "" };
+      currentViewMode = "trash";
+      document.getElementById("mainLeftBtn").textContent = "←";
       document.getElementById("currentFolderTitle").textContent = "Trash";
       document.getElementById("fabAddNote").style.display = "none";
+      document.getElementById("mainMoreBtn").style.display = "none";
       showView("listView");
       renderNotes();
     }
@@ -877,7 +824,7 @@
       exitSelectionMode();
       const activeCount = notes.filter(n => !n.deleted).length;
       document.getElementById("aboutStatsInfo").textContent =
-        `📊 Active notes: ${activeCount} | 📁 Folders: ${folders.length}`;
+        `📊 Active notes: ${activeCount}`;
       if (window.AndroidBridge && typeof window.AndroidBridge.getStoragePath === "function") {
         document.getElementById("storagePathInfo").textContent =
           "📂 Folder path: " + window.AndroidBridge.getStoragePath();
@@ -891,29 +838,9 @@
       toast(mode === "name" ? "Sorted by Name" : "Sorted by Date Created");
     }
 
-    function promptNewFolder() {
-      const name = prompt("Enter new folder name:");
-      if (!name) return;
-      const clean = name.trim();
-      if (!clean) return;
-      if (!folders.includes(clean)) {
-        folders.push(clean);
-        saveLocalState();
-        if (window.AndroidBridge && typeof window.AndroidBridge.createFolder === "function") {
-          window.AndroidBridge.createFolder(clean);
-        }
-      }
-      openFolder(clean);
-    }
-
     function getVisibleNotes() {
       const query = (document.getElementById("searchInput").value || "").toLowerCase().trim();
-      let list = notes.filter(n => {
-        if (currentViewFilter.type === "trash") return !!n.deleted;
-        if (n.deleted) return false;
-        if (currentViewFilter.type === "folder") return (n.folder || "General") === currentViewFilter.folder;
-        return true;
-      });
+      let list = notes.filter(n => currentViewMode === "trash" ? !!n.deleted : !n.deleted);
 
       if (query) {
         list = list.filter(n =>
@@ -931,19 +858,19 @@
     }
 
     function renderNotes() {
-      updateStatsAndFolders();
+      updateStats();
       const container = document.getElementById("notesContainer");
       const trashToolbar = document.getElementById("trashToolbar");
       const list = getVisibleNotes();
 
-      if (currentViewFilter.type === "trash" && list.length > 0) {
+      if (currentViewMode === "trash" && list.length > 0) {
         trashToolbar.classList.add("open");
       } else {
         trashToolbar.classList.remove("open");
       }
 
       if (list.length === 0) {
-        container.innerHTML = currentViewFilter.type === "trash"
+        container.innerHTML = currentViewMode === "trash"
           ? "<p style='color:var(--text-muted);'>🗑️ Trash is empty.</p>"
           : "<p style='color:var(--text-muted);'>📄 No notes yet. Tap + to create one.</p>";
         return;
@@ -954,7 +881,7 @@
         const lockIcon = n.encrypted ? "🔒 " : "";
         const selIcon = isSel ? "☑️ " : "";
         const displayTitle = getDisplayTitle(n);
-        const trashButtons = currentViewFilter.type === "trash"
+        const trashButtons = currentViewMode === "trash"
           ? `<div class="trash-mini-actions">
                <button class="sel-btn" style="background:var(--accent);" onclick="event.stopPropagation(); restoreNote('${n.id}')">♻️</button>
                <button class="sel-btn" style="background:#b71c1c;" onclick="event.stopPropagation(); deleteForever('${n.id}')">❌</button>
@@ -1030,16 +957,15 @@
         id: "n_" + Date.now(),
         title: baseTitle + " (Copy)",
         content: orig.content,
-        folder: orig.folder || "General",
         deleted: false,
         encrypted: orig.encrypted,
         createdAt: Date.now(),
         updatedAt: Date.now()
       };
-      clearTombstone(cloned.folder, getFileBaseName(cloned));
+      clearTombstone(getFileBaseName(cloned));
       notes.unshift(cloned);
       saveLocalState();
-      syncNoteToFile(cloned, "", "");
+      syncNoteToFile(cloned, "");
       renderNotes();
       toast("Note cloned");
     }
@@ -1053,22 +979,13 @@
         deleteForever(id);
         return;
       }
-      const oldFolder = note.folder || "General";
       const oldFileBase = getFileBaseName(note);
       note.deleted = true;
       note.updatedAt = Date.now();
       saveLocalState();
-      syncNoteToFile(note, oldFolder, oldFileBase);
+      syncNoteToFile(note, oldFileBase);
       renderNotes();
       toast("Moved to Trash");
-    }
-
-    function ctxMove() {
-      const id = contextTargetId;
-      closeAllOverlays();
-      if (!id) return;
-      selectedIds = new Set([id]);
-      openMoveModalForSelected();
     }
 
     function ctxSelect() {
@@ -1129,49 +1046,20 @@
       renderNotes();
     }
 
-    function openMoveModalForSelected() {
-      const list = document.getElementById("moveFoldersList");
-      list.innerHTML = folders.map(f =>
-        `<button class="menu-btn" onclick="moveSelectedToFolder('${escapeAttr(f)}')">📁 ${escapeHtml(f)}</button>`
-      ).join("");
-      document.getElementById("moveModal").classList.add("open");
-      document.getElementById("backdrop").classList.add("open");
-    }
-
-    function moveSelectedToFolder(targetFolder) {
-      closeAllOverlays();
-      selectedIds.forEach(id => {
-        const note = notes.find(n => n.id === id);
-        if (note) {
-          const oldFolder = note.folder || "General";
-          const oldFileBase = getFileBaseName(note);
-          note.folder = targetFolder;
-          note.deleted = false;
-          note.updatedAt = Date.now();
-          clearTombstone(targetFolder, getFileBaseName(note));
-          syncNoteToFile(note, oldFolder, oldFileBase);
-        }
-      });
-      saveLocalState();
-      exitSelectionMode();
-      toast("Moved to " + targetFolder);
-    }
-
     function deleteSelectedNotes() {
       selectedIds.forEach(id => {
         const note = notes.find(n => n.id === id);
         if (note) {
           const fileBase = getFileBaseName(note);
-          const folderName = note.folder || "General";
-          if (note.deleted || currentViewFilter.type === "trash") {
-            markTombstone(folderName, fileBase);
+          if (note.deleted || currentViewMode === "trash") {
+            markTombstone(fileBase);
             if (window.AndroidBridge && typeof window.AndroidBridge.deleteNoteFileForever === "function") {
-              window.AndroidBridge.deleteNoteFileForever(folderName, fileBase, true);
+              window.AndroidBridge.deleteNoteFileForever(fileBase, true);
             }
           } else {
             note.deleted = true;
             note.updatedAt = Date.now();
-            syncNoteToFile(note, folderName, fileBase);
+            syncNoteToFile(note, fileBase);
           }
         }
       });
@@ -1186,10 +1074,9 @@
       if (trashed.length === 0) return;
       trashed.forEach(note => {
         const fileBase = getFileBaseName(note);
-        const folderName = note.folder || "General";
-        markTombstone(folderName, fileBase);
+        markTombstone(fileBase);
         if (window.AndroidBridge && typeof window.AndroidBridge.deleteNoteFileForever === "function") {
-          window.AndroidBridge.deleteNoteFileForever(folderName, fileBase, true);
+          window.AndroidBridge.deleteNoteFileForever(fileBase, true);
         }
       });
       notes = notes.filter(n => !n.deleted);
@@ -1200,12 +1087,10 @@
 
     function createNewNote() {
       const id = "n_" + Date.now();
-      const folder = currentViewFilter.type === "folder" ? currentViewFilter.folder : (folders[0] || "General");
       const newNote = {
         id,
         title: "",
         content: "",
-        folder,
         deleted: false,
         encrypted: false,
         createdAt: Date.now(),
@@ -1234,12 +1119,88 @@
 
       currentNoteId = id;
       prevSavedTitle = getFileBaseName(note);
-      prevSavedFolder = note.folder || "General";
 
-      document.getElementById("noteTitle").value = note.title || "";
-      document.getElementById("noteBody").value = plainBody;
+      const titleEl = document.getElementById("noteTitle");
+      const bodyEl = document.getElementById("noteBody");
+      titleEl.value = note.title || "";
+      bodyEl.value = plainBody;
       document.getElementById("btnLockNote").textContent = note.encrypted ? "🔒" : "🔓";
       showView("editorView");
+
+      setTimeout(() => {
+        if (!plainBody) {
+          bodyEl.focus();
+          bodyEl.setSelectionRange(0, 0);
+        }
+      }, 40);
+    }
+
+    function setupEditorLongPressPaste() {
+      const bodyEl = document.getElementById("noteBody");
+      if (!bodyEl) return;
+
+      const beginHold = () => {
+        bodyLongPressTriggered = false;
+        clearTimeout(bodyLongPressTimer);
+        bodyLongPressTimer = setTimeout(() => {
+          bodyLongPressTriggered = true;
+          pasteClipboardIntoBody();
+        }, 550);
+      };
+
+      const stopHold = () => {
+        clearTimeout(bodyLongPressTimer);
+      };
+
+      bodyEl.addEventListener("touchstart", beginHold, { passive: true });
+      bodyEl.addEventListener("touchend", stopHold, { passive: true });
+      bodyEl.addEventListener("touchmove", stopHold, { passive: true });
+      bodyEl.addEventListener("mousedown", beginHold);
+      bodyEl.addEventListener("mouseup", stopHold);
+      bodyEl.addEventListener("mouseleave", stopHold);
+    }
+
+    function pasteClipboardIntoBody() {
+      const bodyEl = document.getElementById("noteBody");
+      if (!bodyEl) return;
+
+      const insertText = (clipText) => {
+        if (!clipText) {
+          toast("Clipboard is empty");
+          return;
+        }
+        const currentVal = bodyEl.value || "";
+        const isEmptyField = currentVal.length === 0;
+        const start = isEmptyField ? 0 : (typeof bodyEl.selectionStart === "number" ? bodyEl.selectionStart : currentVal.length);
+        const end = isEmptyField ? 0 : (typeof bodyEl.selectionEnd === "number" ? bodyEl.selectionEnd : start);
+
+        bodyEl.value = currentVal.slice(0, start) + clipText + currentVal.slice(end);
+        const newPos = start + clipText.length;
+        bodyEl.focus();
+        try {
+          bodyEl.setSelectionRange(newPos, newPos);
+        } catch (e) {}
+        autoSaveNote();
+        toast("Pasted from clipboard");
+      };
+
+      if (window.AndroidBridge && typeof window.AndroidBridge.getClipboardText === "function") {
+        const nativeText = window.AndroidBridge.getClipboardText();
+        if (nativeText) {
+          insertText(nativeText);
+          return;
+        }
+      }
+
+      if (navigator.clipboard && typeof navigator.clipboard.readText === "function") {
+        navigator.clipboard.readText().then(txt => {
+          insertText(txt || "");
+        }).catch(() => {
+          toast("Clipboard is empty");
+        });
+      } else {
+        toast("Clipboard is empty");
+      }
     }
 
     function toggleEncryptCurrentNote() {
@@ -1281,21 +1242,18 @@
       note.updatedAt = Date.now();
 
       if (rawTitle || rawBody.trim()) {
-        clearTombstone(note.folder || "General", getFileBaseName(note));
-        syncNoteToFile(note, prevSavedFolder, prevSavedTitle);
+        clearTombstone(getFileBaseName(note));
+        syncNoteToFile(note, prevSavedTitle);
         prevSavedTitle = getFileBaseName(note);
-        prevSavedFolder = note.folder || "General";
       }
       saveLocalState();
     }
 
-    function syncNoteToFile(note, oldFolder, oldTitle) {
+    function syncNoteToFile(note, oldTitle) {
       if (window.AndroidBridge && typeof window.AndroidBridge.saveNoteFile === "function") {
         window.AndroidBridge.saveNoteFile(
-          note.folder || "General",
           getFileBaseName(note),
           note.content || "",
-          oldFolder || "",
           oldTitle || "",
           !!note.deleted
         );
@@ -1320,12 +1278,11 @@
       if (!currentNoteId) return;
       const note = notes.find(n => n.id === currentNoteId);
       if (note) {
-        const oldFolder = note.folder || "General";
         const fileBase = getFileBaseName(note);
         note.deleted = true;
         note.updatedAt = Date.now();
         saveLocalState();
-        syncNoteToFile(note, oldFolder, fileBase);
+        syncNoteToFile(note, fileBase);
       }
       currentNoteId = null;
       showView("listView");
@@ -1337,11 +1294,11 @@
       const note = notes.find(n => n.id === id);
       if (!note) return;
       const fileBase = getFileBaseName(note);
-      clearTombstone(note.folder || "General", fileBase);
+      clearTombstone(fileBase);
       note.deleted = false;
       note.updatedAt = Date.now();
       saveLocalState();
-      syncNoteToFile(note, ".Trash", fileBase);
+      syncNoteToFile(note, fileBase);
       renderNotes();
       toast("Restored");
     }
@@ -1350,10 +1307,9 @@
       const note = notes.find(n => n.id === id);
       if (note) {
         const fileBase = getFileBaseName(note);
-        const folderName = note.folder || "General";
-        markTombstone(folderName, fileBase);
+        markTombstone(fileBase);
         if (window.AndroidBridge && typeof window.AndroidBridge.deleteNoteFileForever === "function") {
-          window.AndroidBridge.deleteNoteFileForever(folderName, fileBase, true);
+          window.AndroidBridge.deleteNoteFileForever(fileBase, true);
         }
       }
       notes = notes.filter(n => n.id !== id);
@@ -1388,6 +1344,10 @@
         closeEditor();
         return true;
       }
+      if (currentViewMode === "trash") {
+        openAllNotes();
+        return true;
+      }
       if (!document.getElementById("listView").classList.contains("active")) {
         openAllNotes();
         return true;
@@ -1404,10 +1364,6 @@
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
-    }
-
-    function escapeAttr(str) {
-      return String(str).replace(/'/g, "\\'");
     }
 
     loadState();
