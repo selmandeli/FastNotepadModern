@@ -124,16 +124,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun getRootNotesDir(): File {
         val docsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
-        val fastNotepadInDocs = File(docsDir, "FastNotepad")
+        val fastNotepadInDocs = File(docsDir, "LiteNotePad")
         if (fastNotepadInDocs.exists() || fastNotepadInDocs.mkdirs()) {
             return fastNotepadInDocs
         }
         val externalRoot = Environment.getExternalStorageDirectory()
-        val fastNotepadRoot = File(externalRoot, "FastNotepad")
+        val fastNotepadRoot = File(externalRoot, "LiteNotePad")
         if (fastNotepadRoot.exists() || fastNotepadRoot.mkdirs()) {
             return fastNotepadRoot
         }
-        return File(getExternalFilesDir(null) ?: filesDir, "FastNotepad")
+        return File(getExternalFilesDir(null) ?: filesDir, "LiteNotePad")
     }
 
     private fun ensureBaseFolderExists() {
@@ -223,9 +223,16 @@ class MainActivity : AppCompatActivity() {
             return try {
                 val root = getRootNotesDir()
                 val safeTitle = sanitizeName(title, "Untitled")
-                val dir = if (deleted) File(root, ".Trash") else File(root, sanitizeName(folderName, "General"))
-                val file = File(dir, "$safeTitle.txt")
-                if (file.exists()) file.delete()
+                val candidates = listOf(
+                    File(File(root, ".Trash"), "$safeTitle.txt"),
+                    File(File(root, sanitizeName(folderName, "General")), "$safeTitle.txt"),
+                    File(root, "$safeTitle.txt")
+                )
+                candidates.forEach { file ->
+                    if (file.exists()) {
+                        file.delete()
+                    }
+                }
                 true
             } catch (_: Exception) {
                 false
