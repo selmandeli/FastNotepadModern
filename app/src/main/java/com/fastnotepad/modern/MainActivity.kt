@@ -168,6 +168,20 @@ class MainActivity : AppCompatActivity() {
         return if (cleaned.isEmpty()) fallback else cleaned
     }
 
+    private fun deleteMatchingTxtFiles(baseDir: File, targetBaseLower: String) {
+        if (!baseDir.exists()) return
+        baseDir.walkTopDown().forEach { entry ->
+            if (entry.isFile && entry.name.endsWith(".txt", ignoreCase = true)) {
+                if (entry.nameWithoutExtension.trim().lowercase() == targetBaseLower) {
+                    try {
+                        entry.delete()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
+    }
+
     inner class AndroidBridge {
 
         @JavascriptInterface
@@ -223,16 +237,8 @@ class MainActivity : AppCompatActivity() {
             return try {
                 val root = getRootNotesDir()
                 val safeTitle = sanitizeName(title, "Untitled")
-                val candidates = listOf(
-                    File(File(root, ".Trash"), "$safeTitle.txt"),
-                    File(File(root, sanitizeName(folderName, "General")), "$safeTitle.txt"),
-                    File(root, "$safeTitle.txt")
-                )
-                candidates.forEach { file ->
-                    if (file.exists()) {
-                        file.delete()
-                    }
-                }
+                val targetLower = safeTitle.trim().lowercase()
+                deleteMatchingTxtFiles(root, targetLower)
                 true
             } catch (_: Exception) {
                 false
